@@ -8,14 +8,19 @@ export function getAdminEmailAllowlist(): string[] {
     .filter(Boolean);
 }
 
+function envFlagOn(value: string | undefined): boolean {
+  const v = (value || '').trim().toLowerCase();
+  return v === 'true' || v === '1' || v === 'yes' || v === 'on';
+}
+
 /** True when Lab feature flag is on (default off = fail-closed). */
 export function isLabEnabled(): boolean {
-  return (process.env.ENABLE_LAB || '').trim().toLowerCase() === 'true';
+  return envFlagOn(process.env.ENABLE_LAB);
 }
 
 /** True when RAG tax lab flag is on. */
 export function isRagTaxEnabled(): boolean {
-  return (process.env.ENABLE_RAG_TAX || '').trim().toLowerCase() === 'true';
+  return envFlagOn(process.env.ENABLE_RAG_TAX);
 }
 
 export function isAdminEmail(user: User | null | undefined): boolean {

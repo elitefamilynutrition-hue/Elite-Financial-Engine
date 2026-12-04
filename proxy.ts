@@ -42,6 +42,8 @@ export async function proxy(request: NextRequest) {
     !request.nextUrl.pathname.startsWith('/about') &&
     !request.nextUrl.pathname.startsWith('/legal') &&
     !request.nextUrl.pathname.startsWith('/contact') &&
+    // JSON probe — must not HTML-redirect to /login or the dashboard never learns Lab state
+    !request.nextUrl.pathname.startsWith('/api/lab/access') &&
     !request.nextUrl.pathname.startsWith('/api/plaid/webhook') &&
     !request.nextUrl.pathname.startsWith('/api/billing/webhook') &&
     !request.nextUrl.pathname.startsWith('/api/cron/')

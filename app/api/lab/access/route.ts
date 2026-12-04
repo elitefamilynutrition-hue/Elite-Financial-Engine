@@ -21,6 +21,8 @@ export async function GET() {
       lab_enabled: labEnabled,
       lab_allowed: allowed,
       is_admin: admin,
+      signed_in: Boolean(user),
+      email_domain: user?.email ? user.email.split('@')[1] || null : null,
       rag_tax_enabled: isRagTaxEnabled() && allowed,
       mfa_enforcement: (process.env.ENFORCE_MFA_FOR_LAB || '').trim().toLowerCase() === 'true',
     });

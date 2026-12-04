@@ -289,14 +289,11 @@ function DashboardContent() {
   }, [hasSubscription]);
 
   useEffect(() => {
-    if (!hasSubscription) {
-      setLabAllowed(false);
-      return;
-    }
+    if (!entitlementChecked) return;
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch('/api/lab/access');
+        const res = await fetch('/api/lab/access', { credentials: 'same-origin' });
         const data = await res.json().catch(() => ({}));
         if (!cancelled) setLabAllowed(Boolean(data.lab_allowed));
       } catch {
@@ -306,7 +303,7 @@ function DashboardContent() {
     return () => {
       cancelled = true;
     };
-  }, [hasSubscription]);
+  }, [entitlementChecked, hasSubscription]);
 
   const runGeminiAudit = async () => {
     setIsAuditing(true);
@@ -488,6 +485,14 @@ function DashboardContent() {
             >
               {isUpgrading ? 'Redirecting…' : 'Start 7-day trial'}
             </button>
+            {labAllowed ? (
+              <Link
+                href="/lab"
+                className="flex-1 text-center bg-amber-950/40 hover:bg-amber-900/50 border border-amber-800/60 text-amber-200 font-semibold py-3 px-4 rounded-lg transition text-sm"
+              >
+                Lab
+              </Link>
+            ) : null}
             <button
               onClick={handleSignOut}
               className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-zinc-200 font-semibold py-3 px-4 rounded-lg transition text-sm"
