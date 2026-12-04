@@ -1,7 +1,22 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
-import { canAccessLab, isAdminEmail, isLabEnabled, isRagTaxEnabled } from '@/lib/auth/admin';
+import {
+  canAccessLab,
+  getAdminEmailAllowlist,
+  isAdminEmail,
+  isLabEnabled,
+  isRagTaxEnabled,
+} from '@/lib/auth/admin';
 import { toErrorResponse } from '@/lib/http/api-error';
+
+/** Mask email for debugging without leaking full address in screenshots. */
+function emailHint(email: string | undefined): string | null {
+  if (!email) return null;
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return null;
+  const prefix = local.slice(0, Math.min(3, local.length));
+  return `${prefix}***@${domain.toLowerCase()}`;
+}
 
 /**
  * Client-safe Lab visibility probe (does not leak the admin allowlist).
@@ -16,13 +31,17 @@ export async function GET() {
     const labEnabled = isLabEnabled();
     const allowed = canAccessLab(user);
     const admin = isAdminEmail(user);
+    const allowlistCount = getAdminEmailAllowlist().length;
 
     return NextResponse.json({
       lab_enabled: labEnabled,
       lab_allowed: allowed,
       is_admin: admin,
       signed_in: Boolean(user),
-      email_domain: user?.email ? user.email.split('@')[1] || null : null,
+      email_hint: emailHint(user?.email),
+      email_domain: user?.email ? user.email.split('@')[1]?.toLowerCase() || null : null,
+      admin_emails_configured: allowlistCount > 0,
+      admin_emails_count: allowlistCount,
       rag_tax_enabled: isRagTaxEnabled() && allowed,
       mfa_enforcement: (process.env.ENFORCE_MFA_FOR_LAB || '').trim().toLowerCase() === 'true',
     });
