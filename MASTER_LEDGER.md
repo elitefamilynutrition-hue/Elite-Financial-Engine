@@ -135,8 +135,10 @@ Required / common keys:
 
 ### Operator Lab (private)
 * **`/lab`** — `ENABLE_LAB=true` + `ADMIN_EMAILS`; 404 otherwise.
-* GOD MODE / RAG tax / household UI / MFA enroll under Lab only — not default Command Center.
+* GOD MODE / **Playground** ($100 paper, approve-to-trade) / RAG tax / household / MFA — Lab only.
+* Playground: no live broker execution; optional Finnhub marks; Plaid hints read-only.
 * Webhook **job queue** not implemented — no timeout evidence yet.
+* Cron: `/api/cron/lab-digest` Mondays 14:00 UTC (CRON_SECRET).
 
 ### Dev server
 ```powershell

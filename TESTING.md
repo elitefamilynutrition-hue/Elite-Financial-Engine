@@ -61,7 +61,8 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 5. Optional `ENFORCE_MFA_FOR_LAB=true` → Lab APIs return 403 until AAL2.
 6. Household: apply `20261126000000_households.sql`, then create/join under `/lab/household`.
 7. RAG: `ENABLE_RAG_TAX=true`, ask a question under `/lab/rag-tax`.
-8. Before public invites / Stripe live: `ENABLE_LAB=false` (fail-closed).
+8. **Playground:** apply `20261210000000_lab_paper_playground.sql` → `/lab/playground` → Propose → Approve → Digest. Optional `FINNHUB_API_KEY`, `ENABLE_LAB_NEWS_RSS=true`.
+9. Before public invites / Stripe live: `ENABLE_LAB=false` (fail-closed).
 
 ## Still operator-owned (not Agent)
 

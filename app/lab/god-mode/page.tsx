@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 export const metadata = {
   title: 'GOD MODE (Lab) — Elite Capital Engine',
 };
@@ -33,8 +35,11 @@ export default function GodModeLabPage() {
         <h1 className="text-2xl font-bold text-white">Market education sandbox</h1>
         <p className="text-sm text-amber-200/90 leading-relaxed max-w-2xl border border-amber-900/50 bg-amber-950/30 rounded-lg p-3">
           Educational / operator-lab only. <strong>Not</strong> financial, investment, or trading
-          advice. No order entry, brokerage link, or personalized securities recommendations. Mock
-          labels below are static teaching props — not live quotes or signals.
+          advice. Mock labels below are static teaching props. For paper allocate-and-approve, use{' '}
+          <Link href="/lab/playground" className="text-amber-100 underline underline-offset-2">
+            Playground
+          </Link>{' '}
+          (still no live broker execution).
         </p>
       </div>
 

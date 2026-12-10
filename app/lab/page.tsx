@@ -24,6 +24,17 @@ export default function LabHomePage() {
           <p className="text-zinc-500">Educational market/analysis sandbox — not advice, no trading.</p>
         </li>
         <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-1">
+          <Link
+            href="/lab/playground"
+            className="font-semibold text-indigo-400 hover:text-indigo-300"
+          >
+            Playground
+          </Link>
+          <p className="text-zinc-500">
+            $100 paper portfolio, approve-to-trade, weekly digest. No live broker execution.
+          </p>
+        </li>
+        <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-1">
           <Link href="/lab/rag-tax" className="font-semibold text-indigo-400 hover:text-indigo-300">
             RAG tax
           </Link>

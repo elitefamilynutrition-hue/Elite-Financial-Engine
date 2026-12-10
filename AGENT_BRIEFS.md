@@ -375,6 +375,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | MFA TOTP UI | ☑ | `/lab/security`; `ENFORCE_MFA_FOR_LAB` for Lab APIs |
 | Household | ☑ | Migration + `/api/household` + `/lab/household` UI |
 | RAG tax | ☑ | `content/rag-tax/*` + `/lab/rag-tax` when `ENABLE_RAG_TAX=true` |
+| Paper playground v1 | ☑ | `/lab/playground` — $100 paper, approve-to-trade, digests, read-only Plaid hints |
 | Affiliate CTA | flag only | `ENABLE_AFFILIATE_CTA` default false — no live CTA |
 | Webhook job queue | **skipped** | No evidence of sync timeouts; keep stretch until proven |
 
