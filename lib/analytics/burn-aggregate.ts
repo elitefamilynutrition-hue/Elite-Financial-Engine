@@ -3,13 +3,14 @@ import {
   bucketLabel,
   type CategoryBucketId,
 } from '@/lib/analytics/category-buckets';
-import { isExcludedFromBurn, resolveIntent } from '@/lib/analytics/intent';
+import { effectiveCategory, isExcludedFromBurn, resolveIntent } from '@/lib/analytics/intent';
 import { isInsuranceMerchant, merchantNetKey, normalizeMerchantKey } from '@/lib/analytics/merchants';
 
 export interface BurnTx {
   id: string;
   amount: number | string | null;
   category?: string | null;
+  user_category_override?: string | null;
   date: string;
   name?: string | null;
   merchant_name?: string | null;
@@ -42,12 +43,12 @@ export interface AnomalyCandidate {
 
 function isInsurerTx(tx: BurnTx): boolean {
   if (isInsuranceMerchant(tx.name, tx.merchant_name)) return true;
-  return (tx.category || '').toUpperCase().includes('INSURANCE');
+  return (effectiveCategory(tx) || '').toUpperCase().includes('INSURANCE');
 }
 
 function effectiveBucketId(tx: BurnTx): CategoryBucketId {
   if (isInsurerTx(tx)) return 'essentials';
-  return resolveCategoryBucketId(tx.category);
+  return resolveCategoryBucketId(effectiveCategory(tx));
 }
 
 function effectiveIntent(tx: BurnTx): 'survival' | 'creep' | 'offense' | 'transfer' {

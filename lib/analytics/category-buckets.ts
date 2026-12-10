@@ -127,3 +127,22 @@ export function categoryMatchesBucket(
 ): boolean {
   return resolveCategoryBucketId(raw) === bucketId;
 }
+
+/**
+ * Representative Plaid detailed PFC written when the user reassigns a burn bucket.
+ * Sync keeps the original `category`; this goes in `user_category_override`.
+ */
+export const BUCKET_OVERRIDE_CATEGORY: Record<CategoryBucketId, string> = {
+  housing: 'RENT_AND_UTILITIES_RENT',
+  essentials: 'FOOD_AND_DRINK_GROCERIES',
+  food_drink: 'FOOD_AND_DRINK_RESTAURANT',
+  transport: 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES',
+  travel: 'TRAVEL_FLIGHTS',
+  shopping: 'GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE',
+  fun_personal: 'ENTERTAINMENT_TV_AND_MOVIES',
+  other: 'GENERAL_SERVICES_OTHER_GENERAL_SERVICES',
+};
+
+export function categoryCodeForBucket(bucketId: CategoryBucketId): string {
+  return BUCKET_OVERRIDE_CATEGORY[bucketId];
+}

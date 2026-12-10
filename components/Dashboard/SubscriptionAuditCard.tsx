@@ -28,7 +28,8 @@ export function SubscriptionAuditCard({ leaks }: { leaks: SubscriptionLeakRow[] 
         )}
       </div>
       <p className="text-[11px] text-zinc-500">
-        Heuristic repeat merchants + known subscription names (120d). Not a bank-certified list.
+        Discretionary / creep repeats only (120d) — utilities, loans, and other survival bills are
+        excluded. Heuristic, not a bank-certified list.
       </p>
       {leaks.length === 0 ? (
         <p className="text-xs text-zinc-500">No clear recurring leaks detected in the window.</p>

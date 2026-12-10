@@ -37,6 +37,40 @@ describe('resolveIntent', () => {
       })
     ).toBe('creep');
   });
+
+  it('treats merchandise as creep even if DB intent is stale survival', () => {
+    expect(
+      resolveIntent({
+        amount: 180,
+        name: 'CREED',
+        category: 'GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE',
+        transaction_intent: 'survival',
+      })
+    ).toBe('creep');
+  });
+
+  it('treats auto loan payments as offense not survival', () => {
+    expect(
+      resolveIntent({
+        amount: 420,
+        name: 'BRIDGECREST',
+        category: 'LOAN_PAYMENTS_CAR_PAYMENT',
+        transaction_intent: 'survival',
+      })
+    ).toBe('offense');
+  });
+
+  it('honors user_category_override for intent', () => {
+    expect(
+      resolveIntent({
+        amount: 50,
+        name: 'Weird',
+        category: 'RENT_AND_UTILITIES_RENT',
+        user_category_override: 'ENTERTAINMENT_TV_AND_MOVIES',
+        transaction_intent: 'survival',
+      })
+    ).toBe('creep');
+  });
 });
 
 describe('isInternalTransfer / isExcludedFromBurn', () => {

@@ -13,6 +13,7 @@ export interface LeakTx {
   name?: string | null;
   merchant_name?: string | null;
   category?: string | null;
+  user_category_override?: string | null;
   transaction_intent?: string | null;
   is_internal_transfer?: boolean | null;
   user_intent_override?: string | null;
@@ -86,6 +87,13 @@ function isLifestyleOutflow(tx: LeakTx): boolean {
   return intent === 'survival' || intent === 'creep';
 }
 
+/** Discretionary / creep only — survival bills (SRP, rent, etc.) are not "leaks". */
+function isDiscretionaryOutflow(tx: LeakTx): boolean {
+  const amt = Number(tx.amount || 0);
+  if (amt <= 0 || tx.pending || isExcludedFromBurn(tx)) return false;
+  return resolveIntent(tx) === 'creep';
+}
+
 function isInflow(tx: LeakTx): boolean {
   const amt = Number(tx.amount || 0);
   if (amt >= 0 || tx.pending) return false;
@@ -138,7 +146,8 @@ export function detectSubscriptionLeaks(
   >();
 
   for (const tx of transactions) {
-    if (!isLifestyleOutflow(tx)) continue;
+    // Creep / discretionary only — Bridgecrest, SRP, rent stay off this list.
+    if (!isDiscretionaryOutflow(tx)) continue;
     const d = new Date(tx.date);
     if (Number.isNaN(d.getTime()) || d < since) continue;
 
@@ -146,11 +155,7 @@ export function detectSubscriptionLeaks(
     if (amt < 4 || amt > 800) continue;
 
     const blob = `${tx.name || ''} ${tx.merchant_name || ''}`.toLowerCase();
-    const hinted = SUB_HINTS.some((h) => blob.includes(h));
     const key = merchantNetKey(tx.name, tx.merchant_name);
-    if (!hinted && !blob.includes('subscription')) {
-      // Still group repeats of same merchant with similar amounts later.
-    }
 
     const g = groups.get(key) || {
       name: tx.merchant_name || tx.name || key,

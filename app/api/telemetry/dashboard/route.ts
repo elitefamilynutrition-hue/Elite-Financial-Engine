@@ -41,7 +41,7 @@ export async function GET() {
       const { data, error: txError } = await supabase
         .from('transactions')
         .select(
-          'id, amount, category, date, name, merchant_name, transaction_intent, is_internal_transfer, account_id, pending, user_intent_override, exclude_from_burn, override_reason, reimbursement_tx_id'
+          'id, amount, category, user_category_override, date, name, merchant_name, transaction_intent, is_internal_transfer, account_id, pending, user_intent_override, exclude_from_burn, override_reason, reimbursement_tx_id'
         )
         .eq('user_id', user.id)
         .in('account_id', liveAccountIds)

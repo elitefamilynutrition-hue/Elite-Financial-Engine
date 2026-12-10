@@ -716,7 +716,8 @@ function DashboardContent() {
                       <span className="text-xs text-zinc-500">Target Cash</span>
                     </div>
                     <p className="text-[11px] text-zinc-500">
-                      Based on {baselineTelemetry.survival_matrix.window_days || 90}-day survival burn (creep excluded)
+                      Based on {baselineTelemetry.survival_matrix.window_days || 90}-day survival burn
+                      (creep, shopping, loans-as-offense, and excluded one-offs omitted)
                       {' · '}
                       ~${Number(baselineTelemetry.survival_matrix.monthly_baseline_burn || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}/mo
                     </p>
@@ -857,7 +858,10 @@ function DashboardContent() {
                           ) : null}
                         </td>
                         <td className="p-4 text-zinc-400 text-xs">
-                          {formatCategoryLabel(tx.category)}
+                          {formatCategoryLabel(tx.user_category_override || tx.category)}
+                          {tx.user_category_override ? (
+                            <span className="ml-2 text-[10px] text-indigo-400">recategorized</span>
+                          ) : null}
                         </td>
                         <td className={`p-4 text-right font-mono font-semibold ${tx.amount > 0 ? 'text-zinc-100' : 'text-emerald-400'}`}>
                           ${Number(tx.amount).toFixed(2)}

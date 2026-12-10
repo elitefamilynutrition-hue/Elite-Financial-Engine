@@ -5,25 +5,38 @@ import { formatCategoryLabel } from '@/lib/format/category-label';
 import {
   bucketLabel,
   categoryMatchesBucket,
+  CATEGORY_BUCKETS,
   type CategoryBucketId,
 } from '@/lib/analytics/category-buckets';
 import { isInsuranceMerchant } from '@/lib/analytics/merchants';
-import { resolveIntent, type OverrideReason, type TransactionIntent } from '@/lib/analytics/intent';
+import {
+  effectiveCategory,
+  resolveIntent,
+  type OverrideReason,
+  type TransactionIntent,
+} from '@/lib/analytics/intent';
 
 function matchesBurnBucket(
-  tx: { category?: string | null; name?: string | null; merchant_name?: string | null },
+  tx: {
+    category?: string | null;
+    user_category_override?: string | null;
+    name?: string | null;
+    merchant_name?: string | null;
+  },
   bucketId: CategoryBucketId
 ): boolean {
-  if (isInsuranceMerchant(tx.name, tx.merchant_name) || (tx.category || '').toUpperCase().includes('INSURANCE')) {
+  const cat = effectiveCategory(tx);
+  if (isInsuranceMerchant(tx.name, tx.merchant_name) || (cat || '').toUpperCase().includes('INSURANCE')) {
     return bucketId === 'essentials';
   }
-  return categoryMatchesBucket(tx.category, bucketId);
+  return categoryMatchesBucket(cat, bucketId);
 }
 
 export interface BurnDrawerTransaction {
   id: string;
   amount: number;
   category: string | null;
+  user_category_override?: string | null;
   date: string;
   name: string;
   merchant_name?: string | null;
@@ -151,7 +164,10 @@ export function CategoryBurnDrawer({
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-500">
                   <span>{accountLabel}</span>
                   <span className="uppercase tracking-wide text-zinc-400">{intent}</span>
-                  <span>{formatCategoryLabel(tx.category)}</span>
+                  <span>{formatCategoryLabel(effectiveCategory(tx))}</span>
+                  {tx.user_category_override ? (
+                    <span className="text-indigo-300">recategorized</span>
+                  ) : null}
                   {tx.exclude_from_burn ? (
                     <span className="text-amber-400">Excluded from burn</span>
                   ) : null}
@@ -159,6 +175,30 @@ export function CategoryBurnDrawer({
                     <span className="text-indigo-400">{tx.override_reason}</span>
                   ) : null}
                 </div>
+
+                <label className="block text-[10px] text-zinc-500 pt-1">
+                  Move to category
+                  <select
+                    disabled={busy}
+                    defaultValue=""
+                    onChange={(e) => {
+                      const value = e.target.value as CategoryBucketId | '';
+                      e.target.value = '';
+                      if (!value) return;
+                      void applyOverride(tx.id, { category_bucket: value });
+                    }}
+                    className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded-md px-2 py-1.5 text-[11px] text-zinc-200 disabled:opacity-40"
+                  >
+                    <option value="" disabled>
+                      Reassign burn bucket…
+                    </option>
+                    {CATEGORY_BUCKETS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {(

@@ -40,6 +40,7 @@ export interface TransactionRow {
   amount: number | string | null;
   date: string | null;
   category: string | null;
+  user_category_override?: string | null;
   pending: boolean | null;
   transaction_intent: string | null;
   is_internal_transfer: boolean | null;

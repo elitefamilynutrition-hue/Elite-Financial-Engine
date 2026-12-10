@@ -386,6 +386,14 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 - Supabase Auth → enable MFA (TOTP) before Lab security enroll
 - Before public Stripe live: set `ENABLE_LAB=false` (or omit) for fail-closed
 
+### Launch polish — Category Burn / savings / leaks (SHIPPED in code)
+| Item | Status | Notes |
+|------|--------|-------|
+| View ledger category reassignment | ☑ | `user_category_override` + burn-drawer bucket select; apply `20261211000000_user_category_override.sql` |
+| Leak scan survival filter | ☑ | Creep/discretionary only — SRP / Bridgecrest / loans off the list |
+| Savings ratio explanation | ☑ | Inline “For you” interpretation on `SavingsRatioCard` |
+| Survival floor shopping/creep | ☑ | PFC inference before stale `transaction_intent` (Creed/merchandise → creep; auto loans → offense) |
+
 ### Still open / deferred
 | Item | Status | Notes |
 |------|--------|-------|
@@ -394,6 +402,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Stripe **live** keys / real charges | deferred (launch-last) | Test-mode done; `sk_live` + live Price/webhook only before public charges |
 | Apply `plaid_webhook_receipts` migration | ☐ ops | SQL authored; run in Supabase |
 | Apply `households` migration | ☐ ops | `20261126000000_households.sql` |
+| Apply `user_category_override` migration | ☐ ops | `20261211000000_user_category_override.sql` |
 | Webhook job queue | skipped for now | Revisit only if Plaid webhook/sync timeouts appear |
 | Affiliate live CTA | skipped | Flag exists; need counsel disclosure copy |
 | Counsel-reviewed legal | open | Stubs + `/legal` hub — not a substitute for lawyer review |

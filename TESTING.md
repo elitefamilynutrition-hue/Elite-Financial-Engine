@@ -64,6 +64,14 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 8. **Playground:** apply `20261210000000_lab_paper_playground.sql` → `/lab/playground` → Propose → Approve → Digest. Optional `FINNHUB_API_KEY`, `ENABLE_LAB_NEWS_RSS=true`.
 9. Before public invites / Stripe live: `ENABLE_LAB=false` (fail-closed).
 
+## Dashboard polish smoke
+
+1. Apply `20261211000000_user_category_override.sql` in Supabase.
+2. Category Burn → view ledger → **Move to category** → bucket moves after refresh.
+3. Subscription / leak scan should not list utilities (SRP) or auto loans (Bridgecrest).
+4. Savings ratio card shows a “For you” interpretation under the numbers.
+5. Survival Floor should drop shopping/merchandise (e.g. Creed) and loan-as-offense rows; excluded one-offs stay out.
+
 ## Still operator-owned (not Agent)
 
 - Plaid **Production** cutover (`PLAID_ENV=production` + dashboard webhook URL)
@@ -71,3 +79,4 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 - Counsel review of Privacy / Terms
 - Real dogfooding with personal banks
 - Apply household (+ prior) SQL migrations in Supabase
+- Apply `20261211000000_user_category_override.sql`

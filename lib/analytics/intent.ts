@@ -1,11 +1,17 @@
 /**
  * Single source of truth for how a transaction is bucketed.
  *
- * Precedence: user override → insurer remap → explicit DB intent → transfer flags → keywords → survival default.
+ * Precedence: user override → insurer remap → Plaid category inference →
+ * explicit DB intent → transfer flags → keywords → survival default.
  * Creep is a deviation warning and never feeds the Survival Floor.
+ *
+ * Category inference runs before stored `transaction_intent` so shopping /
+ * merchandise (e.g. Creed) cannot inflate the Survival Floor when sync left a
+ * stale "survival" label on a creep PFC.
  */
 
 import { isInsuranceMerchant } from '@/lib/analytics/merchants';
+import { pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
 
 export type TransactionIntent = 'survival' | 'creep' | 'offense' | 'transfer';
 
@@ -16,12 +22,113 @@ export interface ClassifiableTransaction {
   name?: string | null;
   merchant_name?: string | null;
   category?: string | null;
+  /** Wins over synced `category` for intent + burn bucketing when set. */
+  user_category_override?: string | null;
   transaction_intent?: string | null;
   is_internal_transfer?: boolean | null;
   user_intent_override?: string | null;
   exclude_from_burn?: boolean | null;
   override_reason?: string | null;
   pending?: boolean | null;
+}
+
+/** Effective category string for analytics (user override wins). */
+export function effectiveCategory(tx: {
+  category?: string | null;
+  user_category_override?: string | null;
+}): string | null {
+  const override = (tx.user_category_override || '').trim();
+  if (override) return override;
+  const raw = (tx.category || '').trim();
+  return raw || null;
+}
+
+const SURVIVAL_DETAILED = new Set([
+  'FOOD_AND_DRINK_GROCERIES',
+  'RENT_AND_UTILITIES_RENT',
+  'RENT_AND_UTILITIES_GAS_AND_ELECTRICITY',
+  'RENT_AND_UTILITIES_INTERNET_AND_CABLE',
+  'RENT_AND_UTILITIES_WATER',
+  'RENT_AND_UTILITIES_SEWAGE_AND_WASTE_MANAGEMENT',
+  'RENT_AND_UTILITIES_TELEPHONE',
+  'MEDICAL_PRIMARY_CARE',
+  'MEDICAL_PHARMACIES_AND_SUPPLEMENTS',
+  'INSURANCE_INSURANCE',
+  'GENERAL_SERVICES_INSURANCE',
+]);
+
+const SURVIVAL_PRIMARY = new Set([
+  'RENT_AND_UTILITIES',
+  'MEDICAL',
+  'INSURANCE',
+  'GOVERNMENT_AND_NON_PROFIT',
+  'BANK_FEES',
+]);
+
+const CREEP_PRIMARY = new Set([
+  'FOOD_AND_DRINK',
+  'ENTERTAINMENT',
+  'TRAVEL',
+  'GENERAL_MERCHANDISE',
+  'PERSONAL_CARE',
+  'GENERAL_SERVICES',
+  'HOME_IMPROVEMENT',
+]);
+
+const LOAN_PAYMENT_TRANSFER_DETAILED = new Set([
+  'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
+  'LOAN_PAYMENTS_MORTGAGE_PAYMENT',
+]);
+
+/**
+ * Plaid's personal finance categories are far more reliable than substring
+ * matching on merchant names. When present, they win.
+ */
+export const PLAID_TRANSFER_CATEGORIES: readonly string[] = [
+  'TRANSFER_OUT_ACCOUNT_TRANSFER',
+  'TRANSFER_OUT_SAVINGS',
+  'TRANSFER_IN_ACCOUNT_TRANSFER',
+  'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
+  'LOAN_PAYMENTS_MORTGAGE_PAYMENT',
+];
+
+/**
+ * Infer intent from stored Plaid PFC (mirrors lib/plaid/classify.ts).
+ * Returns null when the category is too weak to decide.
+ */
+export function inferIntentFromCategory(
+  category: string | null | undefined
+): TransactionIntent | null {
+  const code = (category || '').split(',')[0].trim().toUpperCase();
+  if (!code) return null;
+
+  if (
+    PLAID_TRANSFER_CATEGORIES.some((c) => code.includes(c)) ||
+    code.startsWith('TRANSFER_IN') ||
+    code.startsWith('TRANSFER_OUT')
+  ) {
+    return 'transfer';
+  }
+
+  if (code.includes('INSURANCE')) return 'survival';
+
+  if (code.startsWith('TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS')) {
+    return 'offense';
+  }
+
+  if (code.startsWith('LOAN_PAYMENTS')) {
+    if (LOAN_PAYMENT_TRANSFER_DETAILED.has(code)) return 'transfer';
+    // Auto / student loan principal — debt destruction, not emergency burn.
+    return 'offense';
+  }
+
+  if (SURVIVAL_DETAILED.has(code)) return 'survival';
+
+  const primary = pfcPrimaryFromCategory(code);
+  if (SURVIVAL_PRIMARY.has(primary)) return 'survival';
+  if (CREEP_PRIMARY.has(primary)) return 'creep';
+
+  return null;
 }
 
 /** Keywords that indicate the outflow is NOT baseline living cost. */
@@ -55,20 +162,8 @@ export const NON_OPERATIONAL_KEYWORDS: readonly string[] = [
   'autopay',
 ];
 
-/**
- * Plaid's personal finance categories are far more reliable than substring
- * matching on merchant names. When present, they win.
- */
-export const PLAID_TRANSFER_CATEGORIES: readonly string[] = [
-  'TRANSFER_OUT_ACCOUNT_TRANSFER',
-  'TRANSFER_OUT_SAVINGS',
-  'TRANSFER_IN_ACCOUNT_TRANSFER',
-  'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
-  'LOAN_PAYMENTS_MORTGAGE_PAYMENT',
-];
-
 function haystack(tx: ClassifiableTransaction): string {
-  return `${tx.category || ''} ${tx.name || ''} ${tx.merchant_name || ''}`.toLowerCase();
+  return `${effectiveCategory(tx) || ''} ${tx.name || ''} ${tx.merchant_name || ''}`.toLowerCase();
 }
 
 export function matchesAny(tx: ClassifiableTransaction, keywords: readonly string[]): boolean {
@@ -88,7 +183,8 @@ export function isInternalTransfer(tx: ClassifiableTransaction): boolean {
   if (tx.is_internal_transfer) return true;
   if (asIntent(tx.user_intent_override) === 'transfer') return true;
   if (tx.transaction_intent === 'transfer') return true;
-  if (PLAID_TRANSFER_CATEGORIES.some((c) => (tx.category || '').toUpperCase().includes(c))) {
+  const cat = (effectiveCategory(tx) || '').toUpperCase();
+  if (PLAID_TRANSFER_CATEGORIES.some((c) => cat.includes(c))) {
     return true;
   }
   return matchesAny(tx, NON_OPERATIONAL_KEYWORDS);
@@ -107,13 +203,20 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
     return 'transfer';
   }
 
+  const category = effectiveCategory(tx);
+
   // Insurers are survival even when Plaid/DB stored creep + GENERAL_SERVICES_INSURANCE.
   if (
     isInsuranceMerchant(tx.name, tx.merchant_name) ||
-    (tx.category || '').toUpperCase().includes('INSURANCE')
+    (category || '').toUpperCase().includes('INSURANCE')
   ) {
     return 'survival';
   }
+
+  // Prefer live PFC inference over a possibly stale synced transaction_intent
+  // (shopping / merchandise must not pad the Survival Floor).
+  const fromCategory = inferIntentFromCategory(category);
+  if (fromCategory) return fromCategory;
 
   const explicit = asIntent(tx.transaction_intent);
   if (explicit) return explicit;
