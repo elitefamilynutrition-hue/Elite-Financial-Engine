@@ -82,6 +82,13 @@ export default function WealthMatrixChart({ fire }: { fire: FireDashboardPayload
             {Math.round(recomputed.fireTarget).toLocaleString()} ({recomputed.fireMultiplier}× burn @{' '}
             {fire.swr_pct}% SWR)
           </p>
+          <p className="text-[11px] text-zinc-500 max-w-xl leading-relaxed">
+            <span className="text-indigo-300">Projected</span> grows your net worth with assumed returns +
+            yearly contributions until target retirement age.{' '}
+            <span className="text-amber-300">FI Target</span> is flat: annual survival burn ÷ SWR (e.g. 4% →
+            25×). Good = projected catches the FI line by your target age. Not a peer average — Configure
+            Targets sets age / SWR / inflation.
+          </p>
           <p className="text-[11px] text-zinc-500 max-w-xl">{recomputed.paceReason}</p>
         </div>
         <div className="text-right space-y-2">

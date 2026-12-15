@@ -10,6 +10,10 @@ import { aggregateCategoryBurn, detectAnomalies } from '@/lib/analytics/burn-agg
 import { computeSavingsRatio, detectSubscriptionLeaks } from '@/lib/analytics/savings-leak';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 import { computeFireProjection } from '@/lib/analytics/fire-projection';
+import {
+  summarizeBurnContributors,
+  summarizeSurvivalContributors,
+} from '@/lib/analytics/spend-breakdown';
 
 const RECENT_TX_DAYS = 90;
 const RECENT_TX_LIMIT = 500;
@@ -69,6 +73,8 @@ export async function GET() {
     const savings = computeSavingsRatio(recentTx as never, 30);
     const leaks = detectSubscriptionLeaks(recentTx as never, 120);
     const nw = computeLiveNetWorth(financials.accounts);
+    const survivalBreakdown = summarizeSurvivalContributors(financials.transactions as never);
+    const burnBreakdown = summarizeBurnContributors(recentTx as never, { windowDays: 30 });
 
     const annualContribution =
       savings.monthly_savings > 0
@@ -108,6 +114,9 @@ export async function GET() {
         window_days: 30,
         operational_burn: burn.operationalBurn,
         buckets: burn.buckets,
+        survival_total: burnBreakdown.survival_total,
+        creep_total: burnBreakdown.creep_total,
+        top_merchants: burnBreakdown.contributors,
       },
       anomalies,
       sinking_funds: sinkingNamed || sinkingSummary,
@@ -148,9 +157,21 @@ export async function GET() {
           target_months: survival.target_months,
           window_days: survival.window_days,
           survival_spend: survival.survival_spend,
+          base_monthly_burn: survival.base_monthly_burn,
           monthly_sinking_pad: survival.monthly_sinking_pad,
           monthly_baseline_burn: survival.monthly_burn_rate,
           required_emergency_floor: survival.survival_floor,
+          top_merchants: survivalBreakdown.contributors,
+        },
+        wealth_quota_meta: {
+          rate_pct: 20,
+          gross_annual: quota.gross_annual,
+          credited_monthly: quota.credited_monthly,
+          target_monthly: quota.target_monthly,
+          progress_pct:
+            quota.target_annual > 0
+              ? Math.min(100, (quota.credited_annual / quota.target_annual) * 100)
+              : 0,
         },
       },
     });

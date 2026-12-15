@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { aggregateCategoryBurn } from '@/lib/analytics/burn-aggregate';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import { ContributorList, MetricExplain } from '@/components/Dashboard/MetricExplain';
 
 interface Account {
   id: string;
@@ -44,6 +45,16 @@ interface TelemetryGridProps {
     percentage: number;
   }[];
   burnTotal?: number;
+  burnSurvivalTotal?: number;
+  burnCreepTotal?: number;
+  burnTopMerchants?: {
+    merchant_key: string;
+    display_name: string;
+    amount: number;
+    pct: number;
+    count: number;
+    intent?: string;
+  }[];
   onBucketClick?: (bucketId: CategoryBucketId) => void;
 }
 
@@ -52,6 +63,9 @@ export function TelemetryGrid({
   transactions,
   burnBuckets,
   burnTotal,
+  burnSurvivalTotal,
+  burnCreepTotal,
+  burnTopMerchants,
   onBucketClick,
 }: TelemetryGridProps) {
   const { liquidCapital, revolvingDebt } = computeLiveNetWorth(accounts);
@@ -106,9 +120,31 @@ export function TelemetryGrid({
 
       {sortedBuckets.length > 0 && (
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 space-y-5">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
-            Category Burn Distribution (Trailing 30 Days)
-          </h3>
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
+              Category Burn Distribution (Trailing 30 Days)
+            </h3>
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              Gross lifestyle spend this month: <span className="text-zinc-300">survival + creep</span>{' '}
+              (transfers / card payments excluded). Gray bars lean survival; rose lean creep. Click a
+              bucket → view ledger to exclude one-offs or recategorize. Large totals are normal if rent
+              and groceries are high — compare creep share, not just the headline.
+            </p>
+            {(burnSurvivalTotal != null || burnCreepTotal != null) && (
+              <div className="flex flex-wrap gap-3 text-[11px] font-mono text-zinc-400">
+                {burnSurvivalTotal != null && (
+                  <span>
+                    Survival ${burnSurvivalTotal.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                  </span>
+                )}
+                {burnCreepTotal != null && (
+                  <span className="text-rose-400/90">
+                    Creep ${burnCreepTotal.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
           <div className="space-y-4">
             {sortedBuckets.map(({ bucketId, label, amount, dominantIntent, percentage }) => {
               const barColor = dominantIntent === 'creep' ? 'bg-rose-500' : 'bg-zinc-500';
@@ -141,6 +177,28 @@ export function TelemetryGrid({
               );
             })}
           </div>
+
+          {burnTopMerchants && burnTopMerchants.length > 0 && (
+            <ContributorList title="What's inside (top burn merchants)" rows={burnTopMerchants} />
+          )}
+
+          <MetricExplain
+            tone={
+              burnCreepTotal != null &&
+              burnSurvivalTotal != null &&
+              burnCreepTotal > burnSurvivalTotal
+                ? 'ok'
+                : 'neutral'
+            }
+            headline={
+              burnCreepTotal != null &&
+              burnSurvivalTotal != null &&
+              burnCreepTotal > burnSurvivalTotal
+                ? 'Creep is outpacing survival this window'
+                : 'Burn is mostly baseline living cost'
+            }
+            body="If this looks inflated, open the biggest buckets and mark one-offs / recategorize. Survival Floor uses survival only; this chart includes creep on purpose so lifestyle leak is visible."
+          />
         </div>
       )}
     </div>

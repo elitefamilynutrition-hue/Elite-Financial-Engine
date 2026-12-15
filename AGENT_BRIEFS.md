@@ -393,6 +393,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Leak scan survival filter | ☑ | Creep/discretionary only — SRP / Bridgecrest / loans off the list |
 | Savings ratio explanation | ☑ | Inline “For you” interpretation on `SavingsRatioCard` |
 | Survival floor shopping/creep | ☑ | PFC inference before stale `transaction_intent` (Creed/merchandise → creep; auto loans → offense) |
+| Dashboard education + breakdowns | ☑ | Trajectory / FI/RE / quota / floor / burn explainers; top merchants on Survival Floor + Category Burn |
 
 ### Still open / deferred
 | Item | Status | Notes |

@@ -55,13 +55,38 @@ export default function NetWorthTrendChart({ userId }: { userId: string }) {
     );
   }
 
+  const latest = data[data.length - 1];
+  const aboveFloor =
+    latest && Number(latest.survivalFloor) > 0
+      ? Number(latest.netWorth) >= Number(latest.survivalFloor)
+      : null;
+
   return (
-    <div className="p-6 bg-zinc-900 rounded-xl border border-zinc-800 shadow-xl">
-      <div className="flex justify-between items-center mb-6">
-        <div>
+    <div className="p-6 bg-zinc-900 rounded-xl border border-zinc-800 shadow-xl space-y-4">
+      <div className="flex justify-between items-start gap-3">
+        <div className="space-y-1">
           <h3 className="text-lg font-bold text-zinc-100">Wealth & Survival Trajectory</h3>
-          <p className="text-xs text-zinc-400">Trailing 30-day ledger history</p>
+          <p className="text-xs text-zinc-400">
+            Stamped snapshots (you vs you) — not a peer benchmark.
+          </p>
+          <p className="text-[11px] text-zinc-500 leading-relaxed max-w-xl">
+            <span className="text-emerald-400/90">Net Worth</span> = liquid + investments − liabilities.{' '}
+            <span className="text-amber-400/90">Survival Floor</span> (dashed) = emergency cash target at
+            that stamp. Good: NW rising and staying above the floor. Stamp Snapshot after big changes to
+            extend the line.
+          </p>
         </div>
+        {aboveFloor != null && (
+          <span
+            className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wide ${
+              aboveFloor
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+            }`}
+          >
+            {aboveFloor ? 'NW ≥ Floor' : 'NW below Floor'}
+          </span>
+        )}
       </div>
 
       <div className="h-72 w-full">

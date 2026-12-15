@@ -71,6 +71,7 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 3. Subscription / leak scan should not list utilities (SRP) or auto loans (Bridgecrest).
 4. Savings ratio card shows a “For you” interpretation under the numbers.
 5. Survival Floor should drop shopping/merchandise (e.g. Creed) and loan-as-offense rows; excluded one-offs stay out.
+6. Survival Floor + Category Burn show **What's inside** top merchants; Wealth Quota / Trajectory / FI/RE have “what this means” copy.
 
 ## Still operator-owned (not Agent)
 

@@ -18,11 +18,21 @@ import CashFlowCreepChart from '@/components/Dashboard/CashFlowCreepChart';
 import WealthMatrixChart, { type FireDashboardPayload } from '@/components/Dashboard/WealthMatrixChart';
 import { SavingsRatioCard, type SavingsRatioPayload } from '@/components/Dashboard/SavingsRatioCard';
 import { SubscriptionAuditCard, type SubscriptionLeakRow } from '@/components/Dashboard/SubscriptionAuditCard';
+import { MetricExplain, ContributorList } from '@/components/Dashboard/MetricExplain';
 import { formatCategoryLabel } from '@/lib/format/category-label';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 import { isSubscriptionActive } from '@/lib/billing/subscription';
 import { LegalFooter } from '@/components/LegalFooter';
+
+type BurnMerchantRow = {
+  merchant_key: string;
+  display_name: string;
+  amount: number;
+  pct: number;
+  count: number;
+  intent?: string;
+};
 
 function DashboardContent() {
   const searchParams = useSearchParams();
@@ -59,6 +69,9 @@ function DashboardContent() {
     { bucketId: CategoryBucketId; label: string; amount: number; dominantIntent: 'survival' | 'creep'; percentage: number }[]
   >([]);
   const [burnTotal, setBurnTotal] = useState<number | null>(null);
+  const [burnSurvivalTotal, setBurnSurvivalTotal] = useState<number | null>(null);
+  const [burnCreepTotal, setBurnCreepTotal] = useState<number | null>(null);
+  const [burnTopMerchants, setBurnTopMerchants] = useState<BurnMerchantRow[]>([]);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
   const [sinkingFunds, setSinkingFunds] = useState<
     { id?: string | number; fund_name?: string; target_amount: number; recurring_schedule?: string; due_date?: string }[]
@@ -238,6 +251,13 @@ function DashboardContent() {
       setBurnTotal(
         typeof payload.burn?.operational_burn === 'number' ? payload.burn.operational_burn : null
       );
+      setBurnSurvivalTotal(
+        typeof payload.burn?.survival_total === 'number' ? payload.burn.survival_total : null
+      );
+      setBurnCreepTotal(
+        typeof payload.burn?.creep_total === 'number' ? payload.burn.creep_total : null
+      );
+      setBurnTopMerchants(Array.isArray(payload.burn?.top_merchants) ? payload.burn.top_merchants : []);
       setAnomalies(Array.isArray(payload.anomalies) ? payload.anomalies : []);
       setSinkingFunds(Array.isArray(payload.sinking_funds) ? payload.sinking_funds : []);
       setSavingsRatio(payload.savings_ratio || null);
@@ -674,6 +694,9 @@ function DashboardContent() {
               transactions={transactions}
               burnBuckets={burnBuckets}
               burnTotal={burnTotal ?? undefined}
+              burnSurvivalTotal={burnSurvivalTotal ?? undefined}
+              burnCreepTotal={burnCreepTotal ?? undefined}
+              burnTopMerchants={burnTopMerchants}
               onBucketClick={(bucketId) => setBurnBucketId(bucketId)}
             />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -693,6 +716,10 @@ function DashboardContent() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
                     <h3 className="text-sm font-semibold text-indigo-400 uppercase tracking-wider">20% Wealth Quota</h3>
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      Product rule: aim to capture <span className="text-zinc-300">20% of gross pay</span> into
+                      wealth (401k / Roth / HSA count first). Remaining is what still needs a home each month.
+                    </p>
                     <div className="flex justify-between items-baseline">
                       <span className="text-2xl font-bold text-white">${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       <span className="text-xs text-zinc-500">Remaining Mo. Target</span>
@@ -706,20 +733,69 @@ function DashboardContent() {
                         <span>Upstream Credited (401k/HSA):</span>
                         <span className="text-emerald-400">${Number(baselineTelemetry.wealth_quota.upstream_credited).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
+                      {baselineTelemetry.wealth_quota_meta?.progress_pct != null && (
+                        <div className="pt-2">
+                          <div className="flex justify-between text-[10px] text-zinc-500 mb-1">
+                            <span>Quota progress (via paycheck deferrals)</span>
+                            <span>{Number(baselineTelemetry.wealth_quota_meta.progress_pct).toFixed(0)}%</span>
+                          </div>
+                          <div className="w-full bg-zinc-800 rounded-full h-1.5">
+                            <div
+                              className="h-1.5 rounded-full bg-indigo-500"
+                              style={{
+                                width: `${Math.min(100, Number(baselineTelemetry.wealth_quota_meta.progress_pct) || 0)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
+                    <MetricExplain
+                      tone={
+                        Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
+                          ? 'good'
+                          : Number(baselineTelemetry.wealth_quota_meta?.progress_pct || 0) >= 50
+                            ? 'ok'
+                            : 'neutral'
+                      }
+                      headline={
+                        Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
+                          ? 'Quota maximized via paycheck'
+                          : 'Still have room under the 20% rule'
+                      }
+                      body={
+                        Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
+                          ? '401k/HSA already cover 20% of gross. Next levers: raise contribution %, crush high-interest debt (offense), or taxable brokerage — not more quota math.'
+                          : `About $${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo still needs investing (or higher deferrals) to hit 20% of gross. Boost 401k/HSA first when you get a match; then taxable if deferred space is full.`
+                      }
+                    />
                   </div>
 
                   <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
                     <h3 className="text-sm font-semibold text-amber-400 uppercase tracking-wider">Survival Floor ({baselineTelemetry.survival_matrix.target_months} Mo)</h3>
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      Cash you&apos;d want on hand to cover <span className="text-zinc-300">baseline living costs</span> with
+                      no income for {baselineTelemetry.survival_matrix.target_months} months. High savings rate can still
+                      mean a high floor if rent/utilities/groceries are large.
+                    </p>
                     <div className="flex justify-between items-baseline">
                       <span className="text-2xl font-bold text-white">${Number(baselineTelemetry.survival_matrix.required_emergency_floor).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
                       <span className="text-xs text-zinc-500">Target Cash</span>
                     </div>
                     <p className="text-[11px] text-zinc-500">
-                      Based on {baselineTelemetry.survival_matrix.window_days || 90}-day survival burn
-                      (creep, shopping, loans-as-offense, and excluded one-offs omitted)
-                      {' · '}
+                      Window {baselineTelemetry.survival_matrix.window_days || 90}d survival spend $
+                      {Number(baselineTelemetry.survival_matrix.survival_spend || 0).toLocaleString('en-US', {
+                        maximumFractionDigits: 0,
+                      })}
+                      {' → '}
+                      ~${Number(baselineTelemetry.survival_matrix.base_monthly_burn || baselineTelemetry.survival_matrix.monthly_baseline_burn || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}/mo
+                      base
+                      {Number(baselineTelemetry.survival_matrix.monthly_sinking_pad || 0) > 0
+                        ? ` + $${Number(baselineTelemetry.survival_matrix.monthly_sinking_pad).toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo sinking pad`
+                        : ''}
+                      {' = '}
                       ~${Number(baselineTelemetry.survival_matrix.monthly_baseline_burn || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}/mo
+                      × {baselineTelemetry.survival_matrix.target_months}
                     </p>
                     <div className="flex justify-between text-xs text-zinc-400 pt-1">
                       <span>Sinking-fund pad:</span>
@@ -741,6 +817,34 @@ function DashboardContent() {
                         ))}
                       </ul>
                     )}
+
+                    <ContributorList
+                      title="What's inside (top survival merchants)"
+                      rows={
+                        Array.isArray(baselineTelemetry.survival_matrix.top_merchants)
+                          ? baselineTelemetry.survival_matrix.top_merchants
+                          : []
+                      }
+                      empty="No survival spend in window — or everything was excluded / creep."
+                    />
+
+                    <MetricExplain
+                      tone={
+                        liquidCapital >= baselineTelemetry.survival_matrix.required_emergency_floor
+                          ? 'good'
+                          : 'ok'
+                      }
+                      headline={
+                        liquidCapital >= baselineTelemetry.survival_matrix.required_emergency_floor
+                          ? 'Liquid cash covers the floor'
+                          : 'Floor above current liquid cash'
+                      }
+                      body={
+                        liquidCapital >= baselineTelemetry.survival_matrix.required_emergency_floor
+                          ? 'You could fund the emergency target from liquid accounts today. Keep disputing one-offs in Category Burn so the floor stays honest.'
+                          : 'Not automatically “bad” if income is stable — it means the cash buffer target is bigger than checking/savings right now. Cut mislabeled creep via ledger, or build liquid reserves. Strong savings % does not lower this number by itself.'
+                      }
+                    />
                     
                     <div className="space-y-1 mt-2">
                       <div className="flex justify-between text-xs text-zinc-400 mb-1.5">

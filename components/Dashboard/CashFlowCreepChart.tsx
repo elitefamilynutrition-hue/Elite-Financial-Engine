@@ -2,6 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from 'recharts';
+import { isExcludedFromBurn, resolveIntent } from '@/lib/analytics/intent';
 
 export default function CashFlowCreepChart({ transactions }: { transactions: any[] }) {
   const { chartData, diagnostics } = useMemo(() => {
@@ -25,19 +26,17 @@ export default function CashFlowCreepChart({ transactions }: { transactions: any
         return;
       }
 
-      // Respect the database intent classification (internal transfers, survival, creep, offense)
-      if (t.is_internal_transfer || t.transaction_intent === 'transfer') {
-        return; // Completely ignore internal card payments and balance sweeps
-      }
+      if (t.pending || isExcludedFromBurn(t)) return;
 
-      const intent = t.transaction_intent || 'survival';
+      const intent = resolveIntent(t);
+      if (intent === 'transfer') return;
 
       if (intent === 'offense') {
         financialOffense += amount;
       } else if (intent === 'creep') {
         discretionaryCreep += amount;
       } else {
-        fixedSurvival += amount; // Defaults to survival
+        fixedSurvival += amount;
       }
     });
 
@@ -77,7 +76,9 @@ export default function CashFlowCreepChart({ transactions }: { transactions: any
                 {diagnostics.isBleeding ? '🚨 Creep Detected' : '🛡️ Operational'}
               </span>
             </div>
-            <p className="text-xs text-zinc-400">Trailing 30-day Plaid telemetry</p>
+            <p className="text-xs text-zinc-400">
+              Trailing 30 days · same intent rules as Survival Floor / Category Burn
+            </p>
           </div>
         </div>
 
