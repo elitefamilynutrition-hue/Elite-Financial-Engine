@@ -1,0 +1,339 @@
+/**
+ * Survival Floor hygiene: credit/reimbursement netting, insurance↔sinking-pad
+ * de-duplication, and uncertain correlation proposals for user confirm.
+ */
+
+import {
+  effectiveCategory,
+  isSurvivalSpend,
+  isWithinWindow,
+} from '@/lib/analytics/intent';
+import {
+  isInsuranceMerchant,
+  merchantNetKey,
+  normalizeMerchantKey,
+} from '@/lib/analytics/merchants';
+/** Keep in sync with survival-floor DEFAULT window (avoid circular import). */
+export const SURVIVAL_NET_WINDOW_DAYS = 90;
+
+export interface NettableTx {
+  id?: string;
+  amount: number | string | null;
+  date?: string | null;
+  name?: string | null;
+  merchant_name?: string | null;
+  category?: string | null;
+  user_category_override?: string | null;
+  transaction_intent?: string | null;
+  is_internal_transfer?: boolean | null;
+  user_intent_override?: string | null;
+  exclude_from_burn?: boolean | null;
+  override_reason?: string | null;
+  pending?: boolean | null;
+  reimbursement_tx_id?: string | null;
+  account_id?: string | null;
+}
+
+export interface NamedSinkingFund {
+  fund_name?: string | null;
+  target_amount: number | string | null;
+  recurring_schedule: string | null;
+}
+
+export interface SurvivalCorrelationProposal {
+  id: string;
+  outflow_id: string;
+  outflow_name: string;
+  outflow_date: string;
+  outflow_amount: number;
+  credit_id: string;
+  credit_name: string;
+  credit_date: string;
+  credit_amount: number;
+  confidence: 'high' | 'medium';
+  reason: string;
+}
+
+export interface NettedSurvivalResult {
+  /** Net survival outflow after credits / insurance-pad suppression (window total). */
+  survival_spend: number;
+  covered_days: number;
+  /** Gross survival before netting (debug / education). */
+  gross_survival_spend: number;
+  /** Amount removed by same-merchant or linked reimbursement credits. */
+  credit_netted: number;
+  /** Amount removed because an insurance sinking pad already covers insurers. */
+  insurance_suppressed: number;
+  insurance_pad_active: boolean;
+  /** Uncertain matches — ask the user before linking. */
+  proposals: SurvivalCorrelationProposal[];
+  /** Per-merchant net amounts still counting toward the floor. */
+  merchant_nets: {
+    merchant_key: string;
+    display_name: string;
+    amount: number;
+    count: number;
+  }[];
+}
+
+const INSURANCE_FUND_HINTS = [
+  'insurance',
+  'geico',
+  'root',
+  'progressive',
+  'state farm',
+  'allstate',
+  'usaa',
+  'vehicle ins',
+  'auto ins',
+  'car ins',
+  'premium',
+];
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export function isInsuranceLikeTx(tx: NettableTx): boolean {
+  if (isInsuranceMerchant(tx.name, tx.merchant_name)) return true;
+  return (effectiveCategory(tx) || '').toUpperCase().includes('INSURANCE');
+}
+
+export function sinkingFundCoversInsurance(funds: NamedSinkingFund[]): boolean {
+  return funds.some((f) => {
+    const name = (f.fund_name || '').toLowerCase();
+    if (!name) return false;
+    return INSURANCE_FUND_HINTS.some((h) => name.includes(h));
+  });
+}
+
+function amountClose(a: number, b: number): boolean {
+  const diff = Math.abs(a - b);
+  return diff <= 5 || diff / Math.max(a, b, 1) <= 0.05;
+}
+
+function tokenOverlap(a: string, b: string): boolean {
+  const ta = new Set(
+    normalizeMerchantKey(a)
+      .split(' ')
+      .filter((t) => t.length >= 3 && t !== 'the' && t !== 'and')
+  );
+  const tb = normalizeMerchantKey(b)
+    .split(' ')
+    .filter((t) => t.length >= 3);
+  return tb.some((t) => ta.has(t));
+}
+
+function daysBetween(a: string, b: string): number {
+  const da = new Date(a).getTime();
+  const db = new Date(b).getTime();
+  if (Number.isNaN(da) || Number.isNaN(db)) return 999;
+  return Math.abs(da - db) / (1000 * 60 * 60 * 24);
+}
+
+function pushProposalsForOutflow(
+  tx: NettableTx,
+  net: number,
+  mKey: string,
+  creditRows: { id: string; amount: number; date: string; name: string; key: string }[],
+  usedCreditIds: Set<string>,
+  proposals: SurvivalCorrelationProposal[]
+) {
+  if (!tx.id) return;
+  const outflowName = `${tx.name || ''} ${tx.merchant_name || ''}`;
+  for (const credit of creditRows) {
+    if (usedCreditIds.has(credit.id)) continue;
+    if (credit.key === mKey) continue; // strong same-merchant path handles these
+    if (!amountClose(net, credit.amount)) continue;
+    if (daysBetween(tx.date || '', credit.date) > 60) continue;
+
+    const nameHit =
+      tokenOverlap(outflowName, credit.name) ||
+      tokenOverlap(outflowName, credit.key) ||
+      (isInsuranceLikeTx(tx) &&
+        (credit.name.toLowerCase().includes('refund') ||
+          credit.name.toLowerCase().includes('credit') ||
+          credit.name.toLowerCase().includes('insurance') ||
+          INSURANCE_FUND_HINTS.some((h) => credit.name.toLowerCase().includes(h))));
+
+    if (!nameHit && Math.abs(net - credit.amount) > 1 && net < 50) continue;
+
+    proposals.push({
+      id: `${tx.id}:${credit.id}`,
+      outflow_id: tx.id,
+      outflow_name: tx.merchant_name || tx.name || mKey,
+      outflow_date: tx.date || '',
+      outflow_amount: round2(net),
+      credit_id: credit.id,
+      credit_name: credit.name,
+      credit_date: credit.date,
+      credit_amount: round2(credit.amount),
+      confidence: nameHit ? 'high' : 'medium',
+      reason: nameHit
+        ? 'Similar amount and matching name/insurance hints across accounts — is this a reimbursement?'
+        : 'Similar amount and nearby date across accounts — is this the same event (refund / reversal)?',
+    });
+  }
+}
+
+/**
+ * Net survival outflows in-window. Auto-applies strong credit matches;
+ * returns medium/high proposals when a human should confirm.
+ */
+export function netSurvivalSpend(
+  transactions: NettableTx[],
+  sinkingFunds: NamedSinkingFund[],
+  opts?: { now?: Date; windowDays?: number }
+): NettedSurvivalResult {
+  const now = opts?.now ?? new Date();
+  const windowDays = opts?.windowDays ?? SURVIVAL_NET_WINDOW_DAYS;
+  const windowStart = new Date(now);
+  windowStart.setDate(windowStart.getDate() - windowDays);
+
+  const insurancePadActive = sinkingFundCoversInsurance(sinkingFunds);
+
+  const inWindow = transactions.filter((tx) => isWithinWindow(tx.date, windowStart));
+
+  // Credits (Plaid negative = money in) — any account, for cross-account refunds.
+  const creditById = new Map<string, number>();
+  const creditByMerchant = new Map<string, number>();
+  const creditRows: {
+    id: string;
+    amount: number;
+    date: string;
+    name: string;
+    key: string;
+  }[] = [];
+
+  for (const tx of inWindow) {
+    if (tx.pending) continue;
+    const amt = Number(tx.amount || 0);
+    if (amt >= 0) continue;
+    const abs = Math.abs(amt);
+    const id = tx.id || '';
+    const key = merchantNetKey(tx.name, tx.merchant_name);
+    const name = tx.merchant_name || tx.name || key;
+    const date = tx.date || '';
+    if (id) creditById.set(id, (creditById.get(id) || 0) + abs);
+    creditByMerchant.set(key, (creditByMerchant.get(key) || 0) + abs);
+    if (id) {
+      creditRows.push({ id, amount: abs, date, name, key });
+    }
+  }
+
+  let oldestMs: number | null = null;
+  let newestMs: number | null = null;
+  let gross = 0;
+  let creditNetted = 0;
+  let insuranceSuppressed = 0;
+  const proposals: SurvivalCorrelationProposal[] = [];
+  const usedCreditIds = new Set<string>();
+  const merchantMap = new Map<string, { name: string; amount: number; count: number }>();
+
+  const survivalOutflows = inWindow.filter((tx) => isSurvivalSpend(tx));
+
+  for (const tx of survivalOutflows) {
+    const raw = Number(tx.amount || 0);
+    if (raw <= 0) continue;
+    gross += raw;
+
+    const parsed = tx.date ? new Date(tx.date).getTime() : NaN;
+    if (!Number.isNaN(parsed)) {
+      if (oldestMs == null || parsed < oldestMs) oldestMs = parsed;
+      if (newestMs == null || parsed > newestMs) newestMs = parsed;
+    }
+
+    const mKey = merchantNetKey(tx.name, tx.merchant_name);
+    const suppressForPad = insurancePadActive && isInsuranceLikeTx(tx);
+
+    // Planned insurance pad owns insurer premiums — don't also annualize Root/Geico txs.
+    // Still scan for refund correlations so the user can mark reimbursed for burn hygiene.
+    if (suppressForPad) {
+      insuranceSuppressed += raw;
+      if (tx.id && !tx.reimbursement_tx_id) {
+        pushProposalsForOutflow(tx, raw, mKey, creditRows, usedCreditIds, proposals);
+      }
+      continue;
+    }
+
+    let net = raw;
+
+    // Explicit user-linked reimbursement.
+    if (tx.reimbursement_tx_id) {
+      const linked = creditById.get(tx.reimbursement_tx_id) || 0;
+      if (linked > 0) {
+        const applied = Math.min(net, linked);
+        net -= applied;
+        creditNetted += applied;
+        creditById.set(tx.reimbursement_tx_id, linked - applied);
+        usedCreditIds.add(tx.reimbursement_tx_id);
+        const pool = creditByMerchant.get(mKey) || 0;
+        if (pool > 0) creditByMerchant.set(mKey, Math.max(0, pool - applied));
+      }
+    }
+
+    // Same-merchant credit pool (cross-account Root charge ↔ Root refund).
+    const available = creditByMerchant.get(mKey) || 0;
+    if (net > 0.009 && available > 0) {
+      const applied = Math.min(net, available);
+      net -= applied;
+      creditNetted += applied;
+      creditByMerchant.set(mKey, available - applied);
+    }
+
+    if (net <= 0.009) continue;
+
+    // Uncertain correlations → ask user (do not auto-net).
+    if (tx.id && !tx.reimbursement_tx_id) {
+      pushProposalsForOutflow(tx, net, mKey, creditRows, usedCreditIds, proposals);
+    }
+
+    const display = tx.merchant_name || tx.name || mKey;
+    const g = merchantMap.get(mKey) || { name: display, amount: 0, count: 0 };
+    g.amount += net;
+    g.count += 1;
+    merchantMap.set(mKey, g);
+  }
+
+  // Dedupe proposals: one outflow → best credit candidate only.
+  const bestByOutflow = new Map<string, SurvivalCorrelationProposal>();
+  for (const p of proposals) {
+    const prev = bestByOutflow.get(p.outflow_id);
+    if (!prev) {
+      bestByOutflow.set(p.outflow_id, p);
+      continue;
+    }
+    const rank = (c: SurvivalCorrelationProposal) =>
+      (c.confidence === 'high' ? 2 : 1) -
+      Math.abs(c.outflow_amount - c.credit_amount) / Math.max(c.outflow_amount, 1);
+    if (rank(p) > rank(prev)) bestByOutflow.set(p.outflow_id, p);
+  }
+
+  let coveredDays = windowDays;
+  if (oldestMs != null && newestMs != null) {
+    const spanDays = Math.floor((newestMs - oldestMs) / (1000 * 60 * 60 * 24)) + 1;
+    coveredDays = Math.max(7, Math.min(windowDays, spanDays));
+  }
+
+  const merchant_nets = [...merchantMap.entries()]
+    .map(([merchant_key, g]) => ({
+      merchant_key,
+      display_name: g.name,
+      amount: round2(g.amount),
+      count: g.count,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const survival_spend = round2(merchant_nets.reduce((s, m) => s + m.amount, 0));
+
+  return {
+    survival_spend,
+    covered_days: coveredDays,
+    gross_survival_spend: round2(gross),
+    credit_netted: round2(creditNetted),
+    insurance_suppressed: round2(insuranceSuppressed),
+    insurance_pad_active: insurancePadActive,
+    proposals: [...bestByOutflow.values()].slice(0, 8),
+    merchant_nets,
+  };
+}

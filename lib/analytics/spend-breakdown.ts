@@ -2,9 +2,14 @@
  * Top-merchant breakdowns for Survival Floor and Category Burn education UI.
  */
 
-import { isSurvivalSpend, isWithinWindow, countsTowardCategoryBurn, resolveIntent } from '@/lib/analytics/intent';
+import { isWithinWindow, countsTowardCategoryBurn, resolveIntent } from '@/lib/analytics/intent';
 import { merchantNetKey } from '@/lib/analytics/merchants';
-import { SURVIVAL_WINDOW_DAYS } from '@/lib/analytics/survival-floor';
+import {
+  netSurvivalSpend,
+  SURVIVAL_NET_WINDOW_DAYS,
+  type NamedSinkingFund,
+  type NettableTx,
+} from '@/lib/analytics/survival-netting';
 
 export interface SpendContributor {
   merchant_key: string;
@@ -52,42 +57,32 @@ function topFromMap(
     .slice(0, limit);
 }
 
-/** Merchants feeding Survival Floor (same window / filters as computeSurvivalFloor). */
+/** Merchants feeding Survival Floor after credit netting + insurance-pad suppression. */
 export function summarizeSurvivalContributors(
   transactions: TxLike[],
-  opts?: { now?: Date; limit?: number; windowDays?: number }
-): { total: number; contributors: SpendContributor[] } {
-  const now = opts?.now ?? new Date();
-  const windowDays = opts?.windowDays ?? SURVIVAL_WINDOW_DAYS;
-  const limit = opts?.limit ?? 8;
-  const windowStart = new Date(now);
-  windowStart.setDate(windowStart.getDate() - windowDays);
-
-  const groups = new Map<
-    string,
-    { name: string; amount: number; count: number; intent: SpendContributor['intent'] }
-  >();
-  let total = 0;
-
-  for (const tx of transactions) {
-    if (!isWithinWindow(tx.date, windowStart)) continue;
-    if (!isSurvivalSpend(tx)) continue;
-    const amt = Number(tx.amount || 0);
-    if (amt <= 0) continue;
-    total += amt;
-    const key = merchantNetKey(tx.name, tx.merchant_name);
-    const g = groups.get(key) || {
-      name: tx.merchant_name || tx.name || key,
-      amount: 0,
-      count: 0,
-      intent: 'survival' as const,
-    };
-    g.amount += amt;
-    g.count += 1;
-    groups.set(key, g);
+  opts?: {
+    now?: Date;
+    limit?: number;
+    windowDays?: number;
+    sinkingFunds?: NamedSinkingFund[];
   }
+): { total: number; contributors: SpendContributor[] } {
+  const limit = opts?.limit ?? 8;
+  const netted = netSurvivalSpend(transactions as NettableTx[], opts?.sinkingFunds || [], {
+    now: opts?.now,
+    windowDays: opts?.windowDays ?? SURVIVAL_NET_WINDOW_DAYS,
+  });
 
-  return { total: round2(total), contributors: topFromMap(groups, total, limit) };
+  const contributors: SpendContributor[] = netted.merchant_nets.slice(0, limit).map((m) => ({
+    merchant_key: m.merchant_key,
+    display_name: m.display_name,
+    amount: m.amount,
+    pct: netted.survival_spend > 0 ? round2((m.amount / netted.survival_spend) * 100) : 0,
+    count: m.count,
+    intent: 'survival' as const,
+  }));
+
+  return { total: netted.survival_spend, contributors };
 }
 
 /** Merchants feeding Category Burn (survival + creep, trailing window). */

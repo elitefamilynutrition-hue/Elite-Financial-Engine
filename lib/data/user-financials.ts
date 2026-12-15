@@ -84,7 +84,11 @@ export interface UserFinancials {
   accounts: FinancialAccount[];
   manualAccounts: ManualAccount[];
   transactions: TransactionRow[];
-  sinkingFunds: { target_amount: number | string | null; recurring_schedule: string | null }[];
+  sinkingFunds: {
+    fund_name?: string | null;
+    target_amount: number | string | null;
+    recurring_schedule: string | null;
+  }[];
   profile: FinancialProfile | null;
   latestPaystub: PaystubRecord | null;
 }
@@ -110,7 +114,10 @@ export async function loadUserFinancials(userId: string): Promise<UserFinancials
   const [accountsRes, manualRes, sinkingRes, profileRes, paystubRes] = await Promise.all([
     supabase.from('financial_accounts').select('*').eq('user_id', userId),
     supabase.from('manual_accounts').select('*').eq('user_id', userId),
-    supabase.from('sinking_funds').select('target_amount, recurring_schedule').eq('user_id', userId),
+    supabase
+      .from('sinking_funds')
+      .select('fund_name, target_amount, recurring_schedule')
+      .eq('user_id', userId),
     supabase.from('user_financial_profiles').select('*').eq('user_id', userId).maybeSingle(),
     supabase
       .from('paystub_records')

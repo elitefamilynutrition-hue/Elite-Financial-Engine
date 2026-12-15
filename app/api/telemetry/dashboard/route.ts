@@ -73,7 +73,9 @@ export async function GET() {
     const savings = computeSavingsRatio(recentTx as never, 30);
     const leaks = detectSubscriptionLeaks(recentTx as never, 120);
     const nw = computeLiveNetWorth(financials.accounts);
-    const survivalBreakdown = summarizeSurvivalContributors(financials.transactions as never);
+    const survivalBreakdown = summarizeSurvivalContributors(financials.transactions as never, {
+      sinkingFunds: financials.sinkingFunds,
+    });
     const burnBreakdown = summarizeBurnContributors(recentTx as never, { windowDays: 30 });
 
     const annualContribution =
@@ -161,8 +163,13 @@ export async function GET() {
           monthly_sinking_pad: survival.monthly_sinking_pad,
           monthly_baseline_burn: survival.monthly_burn_rate,
           required_emergency_floor: survival.survival_floor,
+          gross_survival_spend: survival.gross_survival_spend,
+          credit_netted: survival.credit_netted,
+          insurance_suppressed: survival.insurance_suppressed,
+          insurance_pad_active: survival.insurance_pad_active,
           top_merchants: survivalBreakdown.contributors,
         },
+        survival_correlations: survival.proposals,
         wealth_quota_meta: {
           rate_pct: 20,
           gross_annual: quota.gross_annual,

@@ -1,4 +1,9 @@
-import { isSurvivalSpend, isWithinWindow } from '@/lib/analytics/intent';
+import {
+  netSurvivalSpend,
+  type NamedSinkingFund,
+  type NettableTx,
+  type SurvivalCorrelationProposal,
+} from '@/lib/analytics/survival-netting';
 
 /**
  * The Survival Floor: how much cash the user needs to survive `targetMonths`
@@ -6,27 +11,14 @@ import { isSurvivalSpend, isWithinWindow } from '@/lib/analytics/intent';
  *
  * Counts only the survival bucket (baseline living costs). Creep is excluded
  * on purpose — it is a deviation warning, not part of the emergency floor.
- * Annualized from up to 90 days of data using actual coverage in-window.
+ * Credits / reimbursements are netted; insurance txs are suppressed when an
+ * insurance-like sinking pad already covers that obligation.
  */
 
 export const SURVIVAL_WINDOW_DAYS = 90;
 export const DEFAULT_TARGET_MONTHS = 6;
 
-interface SpendingTransaction {
-  amount: number | string | null;
-  date?: string | null;
-  name?: string | null;
-  merchant_name?: string | null;
-  category?: string | null;
-  transaction_intent?: string | null;
-  is_internal_transfer?: boolean | null;
-  user_intent_override?: string | null;
-  exclude_from_burn?: boolean | null;
-  override_reason?: string | null;
-  pending?: boolean | null;
-}
-
-export interface SinkingFund {
+export interface SinkingFund extends NamedSinkingFund {
   target_amount: number | string | null;
   recurring_schedule: string | null;
 }
@@ -39,6 +31,17 @@ export interface SurvivalFloorResult {
   monthly_burn_rate: number;
   target_months: number;
   survival_floor: number;
+  gross_survival_spend: number;
+  credit_netted: number;
+  insurance_suppressed: number;
+  insurance_pad_active: boolean;
+  proposals: SurvivalCorrelationProposal[];
+  merchant_nets: {
+    merchant_key: string;
+    display_name: string;
+    amount: number;
+    count: number;
+  }[];
 }
 
 const SCHEDULE_DIVISOR: Record<string, number> = {
@@ -67,53 +70,36 @@ export function computeSurvivalFloor({
   targetMonths = DEFAULT_TARGET_MONTHS,
   now = new Date(),
 }: {
-  transactions: SpendingTransaction[];
+  transactions: NettableTx[];
   sinkingFunds: SinkingFund[];
   targetMonths?: number | null;
   now?: Date;
 }): SurvivalFloorResult {
-  const windowStart = new Date(now);
-  windowStart.setDate(windowStart.getDate() - SURVIVAL_WINDOW_DAYS);
+  const netted = netSurvivalSpend(transactions, sinkingFunds, {
+    now,
+    windowDays: SURVIVAL_WINDOW_DAYS,
+  });
 
-  let oldestMs: number | null = null;
-  let newestMs: number | null = null;
-
-  const survivalSpend = transactions.reduce((total, tx) => {
-    if (!isWithinWindow(tx.date, windowStart)) return total;
-    if (!isSurvivalSpend(tx)) return total;
-
-    const parsed = new Date(tx.date as string);
-    const ms = parsed.getTime();
-    if (!Number.isNaN(ms)) {
-      if (oldestMs == null || ms < oldestMs) oldestMs = ms;
-      if (newestMs == null || ms > newestMs) newestMs = ms;
-    }
-
-    return total + Number(tx.amount || 0);
-  }, 0);
-
-  // Annualize from actual coverage inside the window (not a fixed 90),
-  // so sparse history does not look like a "weekly" understatement.
-  let coveredDays = SURVIVAL_WINDOW_DAYS;
-  if (oldestMs != null && newestMs != null) {
-    const spanDays = Math.floor((newestMs - oldestMs) / (1000 * 60 * 60 * 24)) + 1;
-    coveredDays = Math.max(7, Math.min(SURVIVAL_WINDOW_DAYS, spanDays));
-  }
-
-  const baseMonthlyBurn = survivalSpend / (coveredDays / 30);
+  const baseMonthlyBurn = netted.survival_spend / (netted.covered_days / 30);
   const pad = monthlySinkingPad(sinkingFunds);
   const monthlyBurnRate = baseMonthlyBurn + pad;
 
   const months = Number(targetMonths) > 0 ? Number(targetMonths) : DEFAULT_TARGET_MONTHS;
 
   return {
-    window_days: coveredDays,
-    survival_spend: round2(survivalSpend),
+    window_days: netted.covered_days,
+    survival_spend: round2(netted.survival_spend),
     base_monthly_burn: round2(baseMonthlyBurn),
     monthly_sinking_pad: round2(pad),
     monthly_burn_rate: round2(monthlyBurnRate),
     target_months: months,
     survival_floor: round2(monthlyBurnRate * months),
+    gross_survival_spend: netted.gross_survival_spend,
+    credit_netted: netted.credit_netted,
+    insurance_suppressed: netted.insurance_suppressed,
+    insurance_pad_active: netted.insurance_pad_active,
+    proposals: netted.proposals,
+    merchant_nets: netted.merchant_nets,
   };
 }
 

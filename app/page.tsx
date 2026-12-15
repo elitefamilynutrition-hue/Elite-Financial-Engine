@@ -11,6 +11,10 @@ import { ManualLiabilityCard } from '@/components/ManualLiabilityCard';
 import { AuditChatDrawer } from '@/components/AuditChatDrawer';
 import { CategoryBurnDrawer } from '@/components/CategoryBurnDrawer';
 import { AnomalyReviewPanel, type AnomalyItem } from '@/components/AnomalyReviewPanel';
+import {
+  SurvivalCorrelationPanel,
+  type SurvivalCorrelationItem,
+} from '@/components/SurvivalCorrelationPanel';
 import DayZeroIntake from '@/components/DayZeroIntake';
 import { createBrowserSupabaseClient } from '@/lib/supabase-browser';
 import NetWorthTrendChart from '@/components/Dashboard/NetWorthTrendChart'; 
@@ -73,6 +77,7 @@ function DashboardContent() {
   const [burnCreepTotal, setBurnCreepTotal] = useState<number | null>(null);
   const [burnTopMerchants, setBurnTopMerchants] = useState<BurnMerchantRow[]>([]);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
+  const [survivalCorrelations, setSurvivalCorrelations] = useState<SurvivalCorrelationItem[]>([]);
   const [sinkingFunds, setSinkingFunds] = useState<
     { id?: string | number; fund_name?: string; target_amount: number; recurring_schedule?: string; due_date?: string }[]
   >([]);
@@ -259,6 +264,11 @@ function DashboardContent() {
       );
       setBurnTopMerchants(Array.isArray(payload.burn?.top_merchants) ? payload.burn.top_merchants : []);
       setAnomalies(Array.isArray(payload.anomalies) ? payload.anomalies : []);
+      setSurvivalCorrelations(
+        Array.isArray(payload.telemetry?.survival_correlations)
+          ? payload.telemetry.survival_correlations
+          : []
+      );
       setSinkingFunds(Array.isArray(payload.sinking_funds) ? payload.sinking_funds : []);
       setSavingsRatio(payload.savings_ratio || null);
       setSubscriptionLeaks(Array.isArray(payload.subscription_leaks) ? payload.subscription_leaks : []);
@@ -681,6 +691,10 @@ function DashboardContent() {
               {userId && <NetWorthTrendChart userId={userId} />}
               <CashFlowCreepChart transactions={transactions} />
             </div>
+            <SurvivalCorrelationPanel
+              proposals={survivalCorrelations}
+              onResolved={fetchDashboardData}
+            />
             <AnomalyReviewPanel
               anomalies={anomalies}
               onResolved={fetchDashboardData}
@@ -783,7 +797,7 @@ function DashboardContent() {
                       <span className="text-xs text-zinc-500">Target Cash</span>
                     </div>
                     <p className="text-[11px] text-zinc-500">
-                      Window {baselineTelemetry.survival_matrix.window_days || 90}d survival spend $
+                      Window {baselineTelemetry.survival_matrix.window_days || 90}d net survival $
                       {Number(baselineTelemetry.survival_matrix.survival_spend || 0).toLocaleString('en-US', {
                         maximumFractionDigits: 0,
                       })}
@@ -797,6 +811,35 @@ function DashboardContent() {
                       ~${Number(baselineTelemetry.survival_matrix.monthly_baseline_burn || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}/mo
                       × {baselineTelemetry.survival_matrix.target_months}
                     </p>
+                    {(Number(baselineTelemetry.survival_matrix.credit_netted || 0) > 0 ||
+                      Number(baselineTelemetry.survival_matrix.insurance_suppressed || 0) > 0) && (
+                      <p className="text-[10px] text-zinc-500 font-mono leading-relaxed">
+                        Hygiene:
+                        {Number(baselineTelemetry.survival_matrix.credit_netted || 0) > 0 && (
+                          <>
+                            {' '}
+                            −$
+                            {Number(baselineTelemetry.survival_matrix.credit_netted).toLocaleString(
+                              'en-US',
+                              { maximumFractionDigits: 0 }
+                            )}{' '}
+                            credits/refunds netted
+                          </>
+                        )}
+                        {Number(baselineTelemetry.survival_matrix.insurance_suppressed || 0) > 0 && (
+                          <>
+                            {Number(baselineTelemetry.survival_matrix.credit_netted || 0) > 0
+                              ? ' ·'
+                              : ''}{' '}
+                            −$
+                            {Number(
+                              baselineTelemetry.survival_matrix.insurance_suppressed
+                            ).toLocaleString('en-US', { maximumFractionDigits: 0 })}{' '}
+                            insurer txs skipped (insurance sinking pad owns that bucket)
+                          </>
+                        )}
+                      </p>
+                    )}
                     <div className="flex justify-between text-xs text-zinc-400 pt-1">
                       <span>Sinking-fund pad:</span>
                       <span className="text-amber-300 font-mono">
