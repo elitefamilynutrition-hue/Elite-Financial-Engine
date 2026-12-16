@@ -38,6 +38,11 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
     annual_bonus_target: '',
     variable_compensation_flag: false,
     business_entity_type: 'None',
+    retirement_ytd_employee: '',
+    retirement_ytd_employer: '',
+    retirement_ytd_hsa: '',
+    retirement_ytd_source: '',
+    retirement_ytd_as_of: '',
     // Step 3: Goals, FI/RE & Inflation
     target_retirement_age: '',
     target_emergency_months: 6,
@@ -151,6 +156,17 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
           annual_gross_salary: grossSalary,
           annual_bonus_target: bonusTarget,
           marginal_tax_bracket: estimatedMarginalBracket,
+          retirement_ytd_employee: formData.retirement_ytd_employee
+            ? parseFloat(formData.retirement_ytd_employee as string)
+            : null,
+          retirement_ytd_employer: formData.retirement_ytd_employer
+            ? parseFloat(formData.retirement_ytd_employer as string)
+            : null,
+          retirement_ytd_hsa: formData.retirement_ytd_hsa
+            ? parseFloat(formData.retirement_ytd_hsa as string)
+            : null,
+          retirement_ytd_source: formData.retirement_ytd_source || null,
+          retirement_ytd_as_of: formData.retirement_ytd_as_of || null,
           target_emergency_months: formData.target_emergency_months,
           expected_inflation_rate: parseFloat(formData.expected_inflation_rate) || 3.0,
           safe_withdrawal_rate: parseFloat(formData.safe_withdrawal_rate) || 4.0,
@@ -334,7 +350,7 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
                     <div>
                       <h4 className="text-sm font-semibold text-white">90-Day Paystub Telemetry Mandate</h4>
                       <p className="text-xs text-zinc-400">
-                        Upload your last 3 months of paystubs (min. 3 stubs) so the engine can extract true net inflow, 401(k)/HSA tax shields, and withholding drift.
+                        Upload your last 3 months of paystubs (min. 3 stubs) so the engine can extract true net inflow, 401(k)/HSA, employer match, and YTD columns when printed.
                       </p>
                     </div>
                     <span className={`px-2.5 py-1 rounded text-xs font-mono font-semibold shrink-0 ml-3 ${
@@ -359,6 +375,58 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
                       Override: I am a new hire or have fewer than 3 paystubs available right now
                     </label>
                   )}
+
+                  <div className="pt-3 border-t border-zinc-800 space-y-2">
+                    <h5 className="text-xs font-semibold text-emerald-400">Institution YTD (optional)</h5>
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      If Fidelity / Vanguard already shows year-to-date employee + employer match, enter it here so Wealth Quota matches the plan site. Re-enter after a job switch.
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs text-zinc-500 mb-1">Employee YTD ($)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={formData.retirement_ytd_employee}
+                          onChange={e => updateForm('retirement_ytd_employee', e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-800 rounded p-2 text-white text-sm"
+                          placeholder="0"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-500 mb-1">Employer match YTD ($)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={formData.retirement_ytd_employer}
+                          onChange={e => updateForm('retirement_ytd_employer', e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-800 rounded p-2 text-white text-sm"
+                          placeholder="0"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-500 mb-1">HSA YTD ($)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={formData.retirement_ytd_hsa}
+                          onChange={e => updateForm('retirement_ytd_hsa', e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-800 rounded p-2 text-white text-sm"
+                          placeholder="0"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-500 mb-1">Source</label>
+                        <input
+                          type="text"
+                          value={formData.retirement_ytd_source}
+                          onChange={e => updateForm('retirement_ytd_source', e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-800 rounded p-2 text-white text-sm"
+                          placeholder="Fidelity"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

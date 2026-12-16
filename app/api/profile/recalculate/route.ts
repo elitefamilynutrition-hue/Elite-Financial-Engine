@@ -5,7 +5,7 @@ import { toErrorResponse } from '@/lib/http/api-error';
 import { getServiceSupabase } from '@/lib/supabase-admin';
 import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
-import { computeWealthQuota } from '@/lib/analytics/wealth-quota';
+import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
 import { computeFireProjection } from '@/lib/analytics/fire-projection';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 
@@ -46,6 +46,11 @@ export async function POST(request: Request) {
         'nqdc_participation_flag',
         'child_investment_accounts',
         'financial_kryptonite',
+        'retirement_ytd_employee',
+        'retirement_ytd_employer',
+        'retirement_ytd_hsa',
+        'retirement_ytd_as_of',
+        'retirement_ytd_source',
       ] as const;
 
       for (const key of allow) {
@@ -67,10 +72,10 @@ export async function POST(request: Request) {
       sinkingFunds: financials.sinkingFunds,
       targetMonths: Number(financials.profile?.target_emergency_months || 0) || null,
     });
-    const quota = computeWealthQuota(
-      financials.latestPaystub,
-      Number(financials.profile?.annual_gross_salary || 0)
-    );
+    const quota = computeWealthQuota(financials.latestPaystub, {
+      fallbackAnnualSalary: Number(financials.profile?.annual_gross_salary || 0),
+      institutionYtd: institutionYtdFromProfile(financials.profile),
+    });
     const nw = computeLiveNetWorth(financials.accounts);
     const fire = computeFireProjection({
       currentNetWorth: nw.netWorth,
@@ -95,6 +100,12 @@ export async function POST(request: Request) {
           remaining_annual_requirement: quota.remaining_annual,
           remaining_monthly_requirement: quota.remaining_monthly,
           net_monthly_inflow: quota.net_monthly_inflow,
+          credited_source: quota.credited_source,
+          employee_credited: quota.employee_credited_annual,
+          employer_credited: quota.employer_credited_annual,
+          hsa_credited: quota.hsa_credited_annual,
+          institution_source: quota.institution_source,
+          institution_as_of: quota.institution_as_of,
         },
         survival_matrix: {
           target_months: survival.target_months,

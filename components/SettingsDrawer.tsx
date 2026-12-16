@@ -151,6 +151,11 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
     nqdc_participation_flag: false,
     child_investment_accounts: false,
     financial_kryptonite: '',
+    retirement_ytd_employee: 0,
+    retirement_ytd_employer: 0,
+    retirement_ytd_hsa: 0,
+    retirement_ytd_as_of: '',
+    retirement_ytd_source: '',
   });
 
   // Sinking Funds State
@@ -200,6 +205,11 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
           nqdc_participation_flag: profileData.nqdc_participation_flag || false,
           child_investment_accounts: profileData.child_investment_accounts || false,
           financial_kryptonite: profileData.financial_kryptonite || '',
+          retirement_ytd_employee: Number(profileData.retirement_ytd_employee || 0),
+          retirement_ytd_employer: Number(profileData.retirement_ytd_employer || 0),
+          retirement_ytd_hsa: Number(profileData.retirement_ytd_hsa || 0),
+          retirement_ytd_as_of: profileData.retirement_ytd_as_of || '',
+          retirement_ytd_source: profileData.retirement_ytd_source || '',
         });
       }
 
@@ -263,6 +273,11 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
         body: JSON.stringify({
           ...profile,
           marginal_tax_bracket: dynamicBracket,
+          retirement_ytd_as_of: profile.retirement_ytd_as_of || null,
+          retirement_ytd_source: profile.retirement_ytd_source || null,
+          retirement_ytd_employee: profile.retirement_ytd_employee || 0,
+          retirement_ytd_employer: profile.retirement_ytd_employer || 0,
+          retirement_ytd_hsa: profile.retirement_ytd_hsa || 0,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -484,6 +499,80 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
                     <input type="number" step="0.1" value={profile.expected_inflation_rate} onChange={(e) => setProfile({ ...profile, expected_inflation_rate: Number(e.target.value) })} className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs" />
                   </div>
                 </div>
+
+                <div className="space-y-2 pt-3 border-t border-zinc-800/80">
+                  <h4 className="text-[11px] font-mono uppercase text-emerald-400">Institution YTD (Fidelity / Vanguard)</h4>
+                  <p className="text-[10px] text-zinc-500 leading-relaxed">
+                    Paste calendar year-to-date employee + employer match from your plan site so Wealth Quota matches the statement. On a job switch, clear and re-enter after the new stub lands.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-zinc-500 mb-1 text-xs">Employee YTD ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={profile.retirement_ytd_employee}
+                        onChange={(e) => setProfile({ ...profile, retirement_ytd_employee: Number(e.target.value) })}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-zinc-500 mb-1 text-xs">Employer match YTD ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={profile.retirement_ytd_employer}
+                        onChange={(e) => setProfile({ ...profile, retirement_ytd_employer: Number(e.target.value) })}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-zinc-500 mb-1 text-xs">HSA YTD ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={profile.retirement_ytd_hsa}
+                        onChange={(e) => setProfile({ ...profile, retirement_ytd_hsa: Number(e.target.value) })}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-zinc-500 mb-1 text-xs">As of</label>
+                      <input
+                        type="date"
+                        value={profile.retirement_ytd_as_of}
+                        onChange={(e) => setProfile({ ...profile, retirement_ytd_as_of: e.target.value })}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-zinc-500 mb-1 text-xs">Source label</label>
+                    <input
+                      type="text"
+                      placeholder="Fidelity, Vanguard, Schwab…"
+                      value={profile.retirement_ytd_source}
+                      onChange={(e) => setProfile({ ...profile, retirement_ytd_source: e.target.value })}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProfile({
+                        ...profile,
+                        retirement_ytd_employee: 0,
+                        retirement_ytd_employer: 0,
+                        retirement_ytd_hsa: 0,
+                        retirement_ytd_as_of: '',
+                        retirement_ytd_source: '',
+                      })
+                    }
+                    className="text-[10px] text-amber-400/90 hover:text-amber-300 underline underline-offset-2"
+                  >
+                    Job change — clear institution YTD
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3 pt-3 border-t border-zinc-800">
@@ -576,9 +665,14 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
                 <span className={`w-2.5 h-2.5 rounded-full ${!isPaystubStale() ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
               </div>
 
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                OCR pulls employee deferrals, employer match, and YTD columns when printed. After a job switch, upload a new stub and update Institution YTD under Architecture so match terms stay current.
+              </p>
+
               <PaystubDropzone onUploadSuccess={() => {
-                setStatusMsg({ text: 'Paystub extracted and tax shields synchronized.', type: 'success' });
+                setStatusMsg({ text: 'Paystub extracted; match + YTD synced when present.', type: 'success' });
                 checkPaystubCompliance();
+                void fetchProfileData();
                 onSaved();
               }} />
             </div>

@@ -1,7 +1,7 @@
 import { getServiceSupabase } from '@/lib/supabase-admin';
 import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
-import { computeWealthQuota } from '@/lib/analytics/wealth-quota';
+import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 
 export interface StampSnapshotResult {
@@ -32,10 +32,10 @@ export async function stampHistoricalSnapshot(userId: string): Promise<StampSnap
     targetMonths: Number(financials.profile?.target_emergency_months || 0) || null,
   });
 
-  const quota = computeWealthQuota(
-    financials.latestPaystub,
-    Number(financials.profile?.annual_gross_salary || 0)
-  );
+  const quota = computeWealthQuota(financials.latestPaystub, {
+    fallbackAnnualSalary: Number(financials.profile?.annual_gross_salary || 0),
+    institutionYtd: institutionYtdFromProfile(financials.profile),
+  });
 
   const today = new Date().toISOString().split('T')[0];
   const supabase = getServiceSupabase();

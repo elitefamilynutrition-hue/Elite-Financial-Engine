@@ -50,12 +50,16 @@ You are a forensic payroll extraction engine. Analyze this paystub document and 
 - federal_tax_withheld (number)
 - state_tax_withheld (number)
 - fica_medicare_tax (number)
-- pre_tax_401k (number)
-- employer_401k_match (number)
-- hsa_contribution (number)
+- pre_tax_401k (number) — employee traditional/pre-tax 401(k) for THIS pay period only
+- post_tax_roth_401k (number) — employee Roth 401(k) for THIS pay period only
+- employer_401k_match (number) — employer match / company contribution for THIS pay period only
+- hsa_contribution (number) — employee HSA for THIS pay period only
 - net_pay (number)
+- ytd_employee_deferrals (number) — calendar year-to-date employee 401(k)+Roth total if printed; else 0
+- ytd_employer_match (number) — calendar year-to-date employer match if printed; else 0
+- ytd_hsa (number) — calendar year-to-date HSA if printed; else 0
 
-Return ONLY valid JSON with these exact keys. If a date field is missing, default to the pay_date or today's date. If a monetary field is missing, default to 0.00.
+Return ONLY valid JSON with these exact keys. If a date field is missing, default to the pay_date or today's date. If a monetary field is missing, default to 0.00. Do not confuse period amounts with YTD columns.
     `;
 
     let response: any = null;
@@ -107,7 +111,12 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
     const gross = Number(parsedData.gross_pay || 0);
     const net = Number(parsedData.net_pay || 0);
     const preTax401k = Number(parsedData.pre_tax_401k || 0);
+    const roth401k = Number(parsedData.post_tax_roth_401k || 0);
+    const employerMatch = Number(parsedData.employer_401k_match || 0);
     const hsaContribution = Number(parsedData.hsa_contribution || 0);
+    const ytdEmployee = Number(parsedData.ytd_employee_deferrals || 0);
+    const ytdEmployer = Number(parsedData.ytd_employer_match || 0);
+    const ytdHsa = Number(parsedData.ytd_hsa || 0);
 
     const supabase = getServiceSupabase();
 
@@ -130,8 +139,12 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
       state_tax_withheld: Number(parsedData.state_tax_withheld || 0),
       fica_medicare_tax: Number(parsedData.fica_medicare_tax || 0),
       pre_tax_401k: preTax401k,
-      employer_401k_match: Number(parsedData.employer_401k_match || 0),
+      post_tax_roth_401k: roth401k,
+      employer_401k_match: employerMatch,
       hsa_contribution: hsaContribution,
+      ytd_employee_deferrals: ytdEmployee || null,
+      ytd_employer_match: ytdEmployer || null,
+      ytd_hsa: ytdHsa || null,
       net_pay: net,
     };
 
@@ -184,9 +197,23 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
         filingStatus: userProfile.relationship_status || 'Single',
       });
 
+      const profilePatch: Record<string, unknown> = {
+        marginal_tax_bracket: dynamicBracket,
+      };
+
+      // Sync institution YTD from paystub when the stub prints calendar YTD —
+      // keeps Wealth Quota aligned with Fidelity/Vanguard until the user overrides.
+      if (ytdEmployee + ytdEmployer + ytdHsa > 0) {
+        profilePatch.retirement_ytd_employee = ytdEmployee;
+        profilePatch.retirement_ytd_employer = ytdEmployer;
+        profilePatch.retirement_ytd_hsa = ytdHsa;
+        profilePatch.retirement_ytd_as_of = payDate;
+        profilePatch.retirement_ytd_source = 'Paystub YTD';
+      }
+
       await supabase
         .from('user_financial_profiles')
-        .update({ marginal_tax_bracket: dynamicBracket })
+        .update(profilePatch)
         .eq('user_id', user.id);
     }
 

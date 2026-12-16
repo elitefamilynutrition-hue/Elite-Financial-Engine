@@ -5,7 +5,7 @@ import { toErrorResponse } from '@/lib/http/api-error';
 import { getServiceSupabase } from '@/lib/supabase-admin';
 import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
-import { computeWealthQuota } from '@/lib/analytics/wealth-quota';
+import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
 
 /**
  * Week 4 Day 2: session-scoped Day Zero / profile setup.
@@ -112,6 +112,15 @@ function sanitizeProfile(body: Record<string, unknown>, userId: string) {
     financial_kryptonite: body.financial_kryptonite
       ? String(body.financial_kryptonite).slice(0, 500)
       : null,
+    retirement_ytd_employee: num(body.retirement_ytd_employee, null),
+    retirement_ytd_employer: num(body.retirement_ytd_employer, null),
+    retirement_ytd_hsa: num(body.retirement_ytd_hsa, null),
+    retirement_ytd_as_of: body.retirement_ytd_as_of
+      ? String(body.retirement_ytd_as_of).slice(0, 10)
+      : null,
+    retirement_ytd_source: body.retirement_ytd_source
+      ? String(body.retirement_ytd_source).slice(0, 80)
+      : null,
     updated_at: new Date().toISOString(),
   };
 }
@@ -123,10 +132,10 @@ async function buildRecalcTelemetry(userId: string) {
     sinkingFunds: financials.sinkingFunds,
     targetMonths: Number(financials.profile?.target_emergency_months || 0) || null,
   });
-  const quota = computeWealthQuota(
-    financials.latestPaystub,
-    Number(financials.profile?.annual_gross_salary || 0)
-  );
+  const quota = computeWealthQuota(financials.latestPaystub, {
+    fallbackAnnualSalary: Number(financials.profile?.annual_gross_salary || 0),
+    institutionYtd: institutionYtdFromProfile(financials.profile),
+  });
   return {
     survival_matrix: {
       target_months: survival.target_months,
@@ -138,6 +147,9 @@ async function buildRecalcTelemetry(userId: string) {
       gross_target: quota.target_annual,
       remaining_monthly_requirement: quota.remaining_monthly,
       upstream_credited: quota.credited_annual,
+      credited_source: quota.credited_source,
+      employee_credited: quota.employee_credited_annual,
+      employer_credited: quota.employer_credited_annual,
     },
   };
 }

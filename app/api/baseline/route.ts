@@ -4,7 +4,7 @@ import { requireActiveSubscription } from '@/lib/auth/require-entitlement';
 import { toErrorResponse } from '@/lib/http/api-error';
 import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
-import { computeWealthQuota } from '@/lib/analytics/wealth-quota';
+import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
 
 /**
  * Returns the two headline numbers for the Command Center: the 20% Gross Wealth
@@ -20,10 +20,10 @@ export async function GET() {
     await requireActiveSubscription(user);
     const financials = await loadUserFinancials(user.id);
 
-    const quota = computeWealthQuota(
-      financials.latestPaystub,
-      Number(financials.profile?.annual_gross_salary || 0)
-    );
+    const quota = computeWealthQuota(financials.latestPaystub, {
+      fallbackAnnualSalary: Number(financials.profile?.annual_gross_salary || 0),
+      institutionYtd: institutionYtdFromProfile(financials.profile),
+    });
 
     const survival = computeSurvivalFloor({
       transactions: financials.transactions,
@@ -42,6 +42,12 @@ export async function GET() {
           remaining_monthly_requirement: quota.remaining_monthly,
           periods_per_year: quota.periods_per_year,
           net_monthly_inflow: quota.net_monthly_inflow,
+          credited_source: quota.credited_source,
+          employee_credited: quota.employee_credited_annual,
+          employer_credited: quota.employer_credited_annual,
+          hsa_credited: quota.hsa_credited_annual,
+          institution_source: quota.institution_source,
+          institution_as_of: quota.institution_as_of,
         },
         survival_matrix: {
           target_months: survival.target_months,

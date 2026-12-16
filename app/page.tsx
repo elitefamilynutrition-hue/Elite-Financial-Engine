@@ -727,8 +727,8 @@ function DashboardContent() {
                   <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
                     <h3 className="text-sm font-semibold text-indigo-400 uppercase tracking-wider">20% Wealth Quota</h3>
                     <p className="text-[11px] text-zinc-500 leading-relaxed">
-                      Product rule: aim to capture <span className="text-zinc-300">20% of gross pay</span> into
-                      wealth (401k / Roth / HSA count first). Remaining is what still needs a home each month.
+                      Aim for <span className="text-zinc-300">20% of gross</span> into wealth. Credited includes
+                      employee deferrals, employer match, and HSA — preferring Fidelity/Vanguard YTD when set.
                     </p>
                     <div className="flex justify-between items-baseline">
                       <span className="text-2xl font-bold text-white">${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -740,13 +740,38 @@ function DashboardContent() {
                         <span>${Number(baselineTelemetry.wealth_quota.gross_target).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                       <div className="flex justify-between text-xs text-zinc-400">
-                        <span>Upstream Credited (401k/HSA):</span>
+                        <span>Upstream Credited:</span>
                         <span className="text-emerald-400">${Number(baselineTelemetry.wealth_quota.upstream_credited).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
+                      {(baselineTelemetry.wealth_quota.employee_credited != null ||
+                        baselineTelemetry.wealth_quota.employer_credited != null) && (
+                        <div className="flex justify-between text-[10px] text-zinc-500 pl-1">
+                          <span>
+                            You ${Number(baselineTelemetry.wealth_quota.employee_credited || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                            {' · '}
+                            Match ${Number(baselineTelemetry.wealth_quota.employer_credited || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                            {Number(baselineTelemetry.wealth_quota.hsa_credited || 0) > 0
+                              ? ` · HSA $${Number(baselineTelemetry.wealth_quota.hsa_credited).toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+                              : ''}
+                          </span>
+                          <span>
+                            {baselineTelemetry.wealth_quota.credited_source === 'institution_ytd'
+                              ? (baselineTelemetry.wealth_quota.institution_source || 'Institution YTD')
+                              : baselineTelemetry.wealth_quota.credited_source === 'paystub_ytd'
+                                ? 'Paystub YTD'
+                                : 'Paystub run-rate'}
+                          </span>
+                        </div>
+                      )}
                       {baselineTelemetry.wealth_quota_meta?.progress_pct != null && (
                         <div className="pt-2">
                           <div className="flex justify-between text-[10px] text-zinc-500 mb-1">
-                            <span>Quota progress (via paycheck deferrals)</span>
+                            <span>
+                              {baselineTelemetry.wealth_quota.credited_source === 'institution_ytd' ||
+                              baselineTelemetry.wealth_quota.credited_source === 'paystub_ytd'
+                                ? 'Quota progress (vs institution YTD)'
+                                : 'Quota progress (paycheck + match run-rate)'}
+                            </span>
                             <span>{Number(baselineTelemetry.wealth_quota_meta.progress_pct).toFixed(0)}%</span>
                           </div>
                           <div className="w-full bg-zinc-800 rounded-full h-1.5">
@@ -770,13 +795,13 @@ function DashboardContent() {
                       }
                       headline={
                         Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
-                          ? 'Quota maximized via paycheck'
+                          ? 'Quota maximized via paycheck + match'
                           : 'Still have room under the 20% rule'
                       }
                       body={
                         Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
-                          ? '401k/HSA already cover 20% of gross. Next levers: raise contribution %, crush high-interest debt (offense), or taxable brokerage — not more quota math.'
-                          : `About $${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo still needs investing (or higher deferrals) to hit 20% of gross. Boost 401k/HSA first when you get a match; then taxable if deferred space is full.`
+                          ? '401k/match/HSA already cover 20% of gross. Next levers: crush high-interest debt or taxable brokerage — not more quota math.'
+                          : `About $${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo still needs investing (or higher deferrals) to hit 20% of gross. Employer match counts; update Institution YTD in Settings after a job switch.`
                       }
                     />
                   </div>

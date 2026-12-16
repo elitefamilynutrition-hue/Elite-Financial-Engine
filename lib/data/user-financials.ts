@@ -59,6 +59,11 @@ export interface FinancialProfile {
   target_emergency_months: number | string | null;
   marginal_tax_bracket: number | string | null;
   relationship_status: string | null;
+  retirement_ytd_employee?: number | string | null;
+  retirement_ytd_employer?: number | string | null;
+  retirement_ytd_hsa?: number | string | null;
+  retirement_ytd_as_of?: string | null;
+  retirement_ytd_source?: string | null;
   [key: string]: unknown;
 }
 
@@ -73,11 +78,15 @@ export interface PaystubRecord {
   pre_tax_401k: number | string | null;
   post_tax_roth_401k: number | string | null;
   hsa_contribution: number | string | null;
+  employer_401k_match: number | string | null;
   healthcare_premiums: number | string | null;
   other_deductions: number | string | null;
   federal_tax_withheld: number | string | null;
   state_tax_withheld: number | string | null;
   fica_medicare_tax: number | string | null;
+  ytd_employee_deferrals?: number | string | null;
+  ytd_employer_match?: number | string | null;
+  ytd_hsa?: number | string | null;
 }
 
 export interface UserFinancials {

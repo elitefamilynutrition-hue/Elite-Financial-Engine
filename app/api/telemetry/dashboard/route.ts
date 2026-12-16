@@ -5,7 +5,7 @@ import { toErrorResponse } from '@/lib/http/api-error';
 import { getServiceSupabase } from '@/lib/supabase-admin';
 import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
-import { computeWealthQuota } from '@/lib/analytics/wealth-quota';
+import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
 import { aggregateCategoryBurn, detectAnomalies } from '@/lib/analytics/burn-aggregate';
 import { computeSavingsRatio, detectSubscriptionLeaks } from '@/lib/analytics/savings-leak';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
@@ -58,10 +58,10 @@ export async function GET() {
       recentTx = data || [];
     }
 
-    const quota = computeWealthQuota(
-      financials.latestPaystub,
-      Number(financials.profile?.annual_gross_salary || 0)
-    );
+    const quota = computeWealthQuota(financials.latestPaystub, {
+      fallbackAnnualSalary: Number(financials.profile?.annual_gross_salary || 0),
+      institutionYtd: institutionYtdFromProfile(financials.profile),
+    });
 
     // Persisted "not related" answers — table may be missing until migration applied.
     let correlationDismissals: { outflowId: string; creditId: string | null }[] = [];
@@ -169,6 +169,12 @@ export async function GET() {
           remaining_monthly_requirement: quota.remaining_monthly,
           periods_per_year: quota.periods_per_year,
           net_monthly_inflow: quota.net_monthly_inflow,
+          credited_source: quota.credited_source,
+          employee_credited: quota.employee_credited_annual,
+          employer_credited: quota.employer_credited_annual,
+          hsa_credited: quota.hsa_credited_annual,
+          institution_source: quota.institution_source,
+          institution_as_of: quota.institution_as_of,
         },
         survival_matrix: {
           target_months: survival.target_months,
@@ -191,6 +197,8 @@ export async function GET() {
           gross_annual: quota.gross_annual,
           credited_monthly: quota.credited_monthly,
           target_monthly: quota.target_monthly,
+          credited_source: quota.credited_source,
+          months_remaining_in_year: quota.months_remaining_in_year,
           progress_pct:
             quota.target_annual > 0
               ? Math.min(100, (quota.credited_annual / quota.target_annual) * 100)
