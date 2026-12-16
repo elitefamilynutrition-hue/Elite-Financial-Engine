@@ -78,6 +78,6 @@ export async function POST() {
       unchanged,
     });
   } catch (err) {
-    return toErrorResponse(err);
+    return toErrorResponse(err, 'transactions-reclassify');
   }
 }
