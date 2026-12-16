@@ -395,6 +395,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Survival floor shopping/creep | ☑ | PFC inference before stale `transaction_intent` (Creed/merchandise → creep; auto loans → offense) |
 | Dashboard education + breakdowns | ☑ | Trajectory / FI/RE / quota / floor / burn explainers; top merchants on Survival Floor + Category Burn |
 | Survival floor netting + pad de-dupe | ☑ | Credit/refund netting; insurance txs suppressed when insurance sinking pad exists; confirm-match UI for uncertain pairs |
+| Axis 2 legend + Burn/Floor CSV export | ☑ | Intent legend on dashboard; Export CSV on Category Burn + Survival Floor |
 
 ### Still open / deferred
 | Item | Status | Notes |

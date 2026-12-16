@@ -5,6 +5,8 @@ import { aggregateCategoryBurn } from '@/lib/analytics/burn-aggregate';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 import { ContributorList, MetricExplain } from '@/components/Dashboard/MetricExplain';
+import { IntentAxisLegend } from '@/components/Dashboard/IntentAxisLegend';
+import { downloadCsv, rowsToCsv, stampFilename } from '@/lib/format/csv';
 
 interface Account {
   id: string;
@@ -85,8 +87,59 @@ export function TelemetryGrid({
   const operationalBurn =
     burnTotal != null && burnTotal >= 0 ? burnTotal : computed.operationalBurn;
 
+  const exportBurnCsv = () => {
+    const bucketRows = sortedBuckets.map((b) => [
+      b.bucketId,
+      b.label,
+      b.amount.toFixed(2),
+      b.percentage.toFixed(2),
+      b.dominantIntent,
+    ]);
+    const merchantRows = (burnTopMerchants || []).map((m) => [
+      'merchant',
+      m.display_name,
+      m.amount.toFixed(2),
+      m.pct.toFixed(2),
+      m.intent || '',
+      m.count,
+    ]);
+    const csv = rowsToCsv(
+      ['section', 'label', 'amount', 'pct', 'dominant_or_intent', 'count'],
+      [
+        ...bucketRows.map((r) => ['bucket', r[1], r[2], r[3], r[4], '']),
+        [
+          'summary',
+          'operational_burn_30d',
+          operationalBurn.toFixed(2),
+          '100',
+          '',
+          '',
+        ],
+        [
+          'summary',
+          'survival_total',
+          burnSurvivalTotal != null ? burnSurvivalTotal.toFixed(2) : '',
+          '',
+          'survival',
+          '',
+        ],
+        [
+          'summary',
+          'creep_total',
+          burnCreepTotal != null ? burnCreepTotal.toFixed(2) : '',
+          '',
+          'creep',
+          '',
+        ],
+        ...merchantRows,
+      ]
+    );
+    downloadCsv(stampFilename('category-burn'), csv);
+  };
+
   return (
     <div className="space-y-6">
+      <IntentAxisLegend />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-1">
           <p className="text-xs font-mono uppercase tracking-wider text-zinc-400">Liquid Capital</p>
@@ -121,9 +174,18 @@ export function TelemetryGrid({
       {sortedBuckets.length > 0 && (
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 space-y-5">
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
-              Category Burn Distribution (Trailing 30 Days)
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
+                Category Burn Distribution (Trailing 30 Days)
+              </h3>
+              <button
+                type="button"
+                onClick={exportBurnCsv}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              >
+                Export CSV
+              </button>
+            </div>
             <p className="text-[11px] text-zinc-500 leading-relaxed">
               Gross lifestyle spend this month: <span className="text-zinc-300">survival + creep</span>{' '}
               (transfers / card payments excluded). Gray bars lean survival; rose lean creep. Click a

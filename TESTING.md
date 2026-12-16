@@ -73,6 +73,7 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 5. Survival Floor should drop shopping/merchandise (e.g. Creed) and loan-as-offense rows; excluded one-offs stay out.
 6. Survival Floor + Category Burn show **What's inside** top merchants; Wealth Quota / Trajectory / FI/RE have “what this means” copy.
 7. Survival Floor: same-merchant refunds net out; insurer charges skip when an insurance sinking pad exists; uncertain charge↔credit pairs show **Confirm these matches?**
+8. Dashboard: **Intent labels (Axis 2)** legend visible; Category Burn + Survival Floor each have **Export CSV**.
 
 ## Still operator-owned (not Agent)
 

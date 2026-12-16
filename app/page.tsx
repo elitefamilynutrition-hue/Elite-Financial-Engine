@@ -23,6 +23,7 @@ import WealthMatrixChart, { type FireDashboardPayload } from '@/components/Dashb
 import { SavingsRatioCard, type SavingsRatioPayload } from '@/components/Dashboard/SavingsRatioCard';
 import { SubscriptionAuditCard, type SubscriptionLeakRow } from '@/components/Dashboard/SubscriptionAuditCard';
 import { MetricExplain, ContributorList } from '@/components/Dashboard/MetricExplain';
+import { downloadCsv, rowsToCsv, stampFilename } from '@/lib/format/csv';
 import { formatCategoryLabel } from '@/lib/format/category-label';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
@@ -786,11 +787,128 @@ function DashboardContent() {
                   </div>
 
                   <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
-                    <h3 className="text-sm font-semibold text-amber-400 uppercase tracking-wider">Survival Floor ({baselineTelemetry.survival_matrix.target_months} Mo)</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-amber-400 uppercase tracking-wider">
+                        Survival Floor ({baselineTelemetry.survival_matrix.target_months} Mo)
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const m = baselineTelemetry.survival_matrix;
+                          const merchants = Array.isArray(m.top_merchants) ? m.top_merchants : [];
+                          const csv = rowsToCsv(
+                            [
+                              'section',
+                              'label',
+                              'amount',
+                              'pct',
+                              'count',
+                              'window_days',
+                              'target_months',
+                            ],
+                            [
+                              [
+                                'summary',
+                                'required_emergency_floor',
+                                Number(m.required_emergency_floor || 0).toFixed(2),
+                                '',
+                                '',
+                                m.window_days || '',
+                                m.target_months || '',
+                              ],
+                              [
+                                'summary',
+                                'monthly_baseline_burn',
+                                Number(m.monthly_baseline_burn || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              [
+                                'summary',
+                                'base_monthly_burn',
+                                Number(m.base_monthly_burn || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              [
+                                'summary',
+                                'monthly_sinking_pad',
+                                Number(m.monthly_sinking_pad || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              [
+                                'summary',
+                                'survival_spend_net',
+                                Number(m.survival_spend || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              [
+                                'summary',
+                                'gross_survival_spend',
+                                Number(m.gross_survival_spend || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              [
+                                'summary',
+                                'credit_netted',
+                                Number(m.credit_netted || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              [
+                                'summary',
+                                'insurance_suppressed',
+                                Number(m.insurance_suppressed || 0).toFixed(2),
+                                '',
+                                '',
+                                '',
+                                '',
+                              ],
+                              ...merchants.map(
+                                (row: {
+                                  display_name?: string;
+                                  amount?: number;
+                                  pct?: number;
+                                  count?: number;
+                                }) => [
+                                  'merchant',
+                                  row.display_name || '',
+                                  Number(row.amount || 0).toFixed(2),
+                                  Number(row.pct || 0).toFixed(2),
+                                  row.count ?? '',
+                                  '',
+                                  '',
+                                ]
+                              ),
+                            ]
+                          );
+                          downloadCsv(stampFilename('survival-floor'), csv);
+                        }}
+                        className="text-[11px] font-semibold px-2.5 py-1 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                      >
+                        Export CSV
+                      </button>
+                    </div>
                     <p className="text-[11px] text-zinc-500 leading-relaxed">
                       Cash you&apos;d want on hand to cover <span className="text-zinc-300">baseline living costs</span> with
                       no income for {baselineTelemetry.survival_matrix.target_months} months. High savings rate can still
-                      mean a high floor if rent/utilities/groceries are large.
+                      mean a high floor if rent/utilities/groceries are large. Survival only — groceries in; restaurants
+                      (Food &amp; drink) out.
                     </p>
                     <div className="flex justify-between items-baseline">
                       <span className="text-2xl font-bold text-white">${Number(baselineTelemetry.survival_matrix.required_emergency_floor).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
