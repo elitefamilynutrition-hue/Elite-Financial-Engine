@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeSavingsRatio, detectSubscriptionLeaks } from '@/lib/analytics/savings-leak';
+import {
+  computeSavingsRatio,
+  detectSubscriptionLeaks,
+  isNonSubscriptionSpend,
+} from '@/lib/analytics/savings-leak';
 
 function daysAgo(n: number): string {
   const d = new Date();
@@ -41,8 +45,40 @@ describe('computeSavingsRatio', () => {
   });
 });
 
+describe('isNonSubscriptionSpend', () => {
+  it('flags restaurants and merchandise PFC', () => {
+    expect(
+      isNonSubscriptionSpend({
+        amount: 40,
+        date: daysAgo(1),
+        name: 'Texas Roadhouse',
+        category: 'FOOD_AND_DRINK_RESTAURANT',
+      })
+    ).toBe(true);
+    expect(
+      isNonSubscriptionSpend({
+        amount: 40,
+        date: daysAgo(1),
+        name: 'TARGET',
+        category: 'GENERAL_MERCHANDISE_SUPERSTORES',
+      })
+    ).toBe(true);
+  });
+
+  it('does not flag streaming PFC', () => {
+    expect(
+      isNonSubscriptionSpend({
+        amount: 16,
+        date: daysAgo(1),
+        name: 'Netflix',
+        category: 'ENTERTAINMENT_TV_AND_MOVIES',
+      })
+    ).toBe(false);
+  });
+});
+
 describe('detectSubscriptionLeaks', () => {
-  it('flags repeating subscription-like merchants', () => {
+  it('flags repeating known subscription merchants', () => {
     const leaks = detectSubscriptionLeaks(
       [
         {
@@ -73,6 +109,93 @@ describe('detectSubscriptionLeaks', () => {
       120
     );
     expect(leaks.some((l) => l.display_name.toLowerCase().includes('spotify'))).toBe(true);
+  });
+
+  it('does not flag restaurants that repeat a couple times', () => {
+    const leaks = detectSubscriptionLeaks(
+      [
+        {
+          amount: 43,
+          date: daysAgo(10),
+          name: 'Texas Roadhouse',
+          category: 'FOOD_AND_DRINK_RESTAURANT',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 45,
+          date: daysAgo(40),
+          name: 'Texas Roadhouse',
+          category: 'FOOD_AND_DRINK_RESTAURANT',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 26,
+          date: daysAgo(5),
+          name: "McDonald's",
+          category: 'FOOD_AND_DRINK_RESTAURANT',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 26,
+          date: daysAgo(35),
+          name: "McDonald's",
+          category: 'FOOD_AND_DRINK_RESTAURANT',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 23,
+          date: daysAgo(8),
+          name: 'TARGET',
+          category: 'GENERAL_MERCHANDISE_SUPERSTORES',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 23,
+          date: daysAgo(38),
+          name: 'TARGET',
+          category: 'GENERAL_MERCHANDISE_SUPERSTORES',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 23,
+          date: daysAgo(68),
+          name: 'TARGET',
+          category: 'GENERAL_MERCHANDISE_SUPERSTORES',
+          transaction_intent: 'creep',
+        },
+      ],
+      120
+    );
+    expect(leaks.some((l) => /roadhouse|mcdonald|target/i.test(l.display_name))).toBe(false);
+  });
+
+  it('respects one-off exclusions', () => {
+    const leaks = detectSubscriptionLeaks(
+      [
+        {
+          amount: 12.99,
+          date: daysAgo(10),
+          name: 'Hulu',
+          merchant_name: 'Hulu',
+          category: 'ENTERTAINMENT_TV_AND_MOVIES',
+          transaction_intent: 'creep',
+          override_reason: 'one_off',
+          exclude_from_burn: true,
+        },
+        {
+          amount: 12.99,
+          date: daysAgo(40),
+          name: 'Hulu',
+          merchant_name: 'Hulu',
+          category: 'ENTERTAINMENT_TV_AND_MOVIES',
+          transaction_intent: 'creep',
+          override_reason: 'one_off',
+          exclude_from_burn: true,
+        },
+      ],
+      120
+    );
+    expect(leaks.some((l) => l.display_name.toLowerCase().includes('hulu'))).toBe(false);
   });
 
   it('excludes survival utilities and loans from leak scan', () => {
@@ -115,5 +238,28 @@ describe('detectSubscriptionLeaks', () => {
     );
     expect(leaks.some((l) => l.display_name.toLowerCase().includes('srp'))).toBe(false);
     expect(leaks.some((l) => l.display_name.toLowerCase().includes('bridgecrest'))).toBe(false);
+  });
+
+  it('does not treat two irregular entertainment hits as a monthly sub', () => {
+    const leaks = detectSubscriptionLeaks(
+      [
+        {
+          amount: 43,
+          date: daysAgo(20),
+          name: 'Desert Amphitheater',
+          category: 'ENTERTAINMENT_OTHER_ENTERTAINMENT',
+          transaction_intent: 'creep',
+        },
+        {
+          amount: 43,
+          date: daysAgo(55),
+          name: 'Desert Amphitheater',
+          category: 'ENTERTAINMENT_OTHER_ENTERTAINMENT',
+          transaction_intent: 'creep',
+        },
+      ],
+      120
+    );
+    expect(leaks.some((l) => /amphitheater/i.test(l.display_name))).toBe(false);
   });
 });

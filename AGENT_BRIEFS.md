@@ -390,7 +390,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Item | Status | Notes |
 |------|--------|-------|
 | View ledger category reassignment | ☑ | `user_category_override` + burn-drawer bucket select; apply `20261211000000_user_category_override.sql` |
-| Leak scan survival filter | ☑ | Creep/discretionary only — SRP / Bridgecrest / loans off the list |
+| Leak scan survival filter | ☑ | Creep only; dining/merch excluded; known subs ≥2 monthly/annual cadence; unknowns ≥3; one-offs respected |
 | Savings ratio explanation | ☑ | Inline “For you” interpretation on `SavingsRatioCard` |
 | Survival floor shopping/creep | ☑ | PFC + merchant hints (Creed→creep; Costco→survival; WHOOP→creep; Bridgecrest/CAR→survival; To Loan/CC payoff/OTHER→transfer) |
 | Reset AI categories | ☑ | Settings → Legal → `POST /api/transactions/reclassify` rewrites system intent; keeps manual overrides |

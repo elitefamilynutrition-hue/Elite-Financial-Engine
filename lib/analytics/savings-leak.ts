@@ -1,10 +1,14 @@
 /**
- * Week 4 Day 3: savings ratio + crude subscription/leak detection.
- * Deterministic heuristics only — no ML.
+ * Savings ratio + subscription / leak detection.
+ * Deterministic heuristics only — scalable across tenants (no per-user ML).
+ *
+ * Leak scan prefers known subscription merchants + tight monthly/annual cadence.
+ * Dining, merchandise, and one-off/reimbursed/business rows are excluded.
  */
 
-import { isExcludedFromBurn, resolveIntent } from '@/lib/analytics/intent';
+import { effectiveCategory, isExcludedFromBurn, resolveIntent } from '@/lib/analytics/intent';
 import { merchantNetKey, normalizeMerchantKey } from '@/lib/analytics/merchants';
+import { pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
 
 export interface LeakTx {
   id?: string;
@@ -43,6 +47,7 @@ export interface SubscriptionLeak {
   cadence: 'monthly' | 'annual' | 'irregular';
 }
 
+/** Known SaaS / streaming / membership brands — safe to flag with 2+ hits. */
 const SUB_HINTS = [
   'netflix',
   'spotify',
@@ -68,6 +73,7 @@ const SUB_HINTS = [
   'gym',
   'planet fitness',
   'peloton',
+  'whoop',
   'audible',
   'paramount',
   'hbo',
@@ -78,7 +84,62 @@ const SUB_HINTS = [
   'patreon',
   'onlyfans',
   'subscription',
-];
+  'membership',
+  'recurring',
+] as const;
+
+/**
+ * PFC primaries that are almost never true subscriptions (repeat dining / retail).
+ * Groceries are survival and already filtered by intent; restaurants live here.
+ */
+const NEVER_SUB_PFC_PRIMARY = new Set([
+  'FOOD_AND_DRINK',
+  'GENERAL_MERCHANDISE',
+  'TRAVEL',
+  'TRANSPORTATION',
+  'HOME_IMPROVEMENT',
+]);
+
+/** Merchant / name fragments that are retail or dining, not memberships. */
+const NEVER_SUB_MERCHANT_HINTS = [
+  'restaurant',
+  'cafe',
+  'coffee',
+  'starbucks',
+  'mcdonald',
+  'chipotle',
+  'roadhouse',
+  'steakhouse',
+  'grill',
+  'pizza',
+  'burger',
+  'taco',
+  'sushi',
+  'diner',
+  'uber eats',
+  'ubereats',
+  'doordash',
+  'door dash',
+  'grubhub',
+  'postmates',
+  'target',
+  'walmart',
+  'costco',
+  'amazon.com',
+  'amzn',
+  'amphitheater',
+  'amphitheatre',
+  'cinema',
+  'theater',
+  'theatre',
+  'concert',
+  'ticketmaster',
+  'eyewear',
+  'optic',
+  'dentist',
+  'veterinary',
+  'vet ',
+] as const;
 
 function isLifestyleOutflow(tx: LeakTx): boolean {
   const amt = Number(tx.amount || 0);
@@ -101,6 +162,39 @@ function isInflow(tx: LeakTx): boolean {
   return intent !== 'transfer';
 }
 
+function merchantBlob(tx: LeakTx): string {
+  return `${tx.name || ''} ${tx.merchant_name || ''}`.toLowerCase();
+}
+
+function isKnownSubscriptionMerchant(key: string, displayName: string, blob: string): boolean {
+  const hay = `${key} ${displayName} ${blob}`.toLowerCase();
+  return SUB_HINTS.some((h) => hay.includes(h));
+}
+
+/** Retail / dining / experiential spend — not a membership even if it repeats. */
+export function isNonSubscriptionSpend(tx: LeakTx): boolean {
+  const cat = (effectiveCategory(tx) || '').toUpperCase();
+  const primary = pfcPrimaryFromCategory(cat);
+  if (NEVER_SUB_PFC_PRIMARY.has(primary)) return true;
+  // Explicit restaurant / bar detailed codes under FOOD_AND_DRINK.
+  if (cat.includes('RESTAURANT') || cat.includes('COFFEE') || cat.includes('BAR')) return true;
+
+  const blob = merchantBlob(tx);
+  return NEVER_SUB_MERCHANT_HINTS.some((h) => blob.includes(h));
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function amountVarianceOk(amounts: number[], maxRelDev: number): boolean {
+  const avg = amounts.reduce((s, a) => s + a, 0) / amounts.length;
+  if (avg <= 0) return false;
+  return amounts.every((a) => Math.abs(a - avg) / avg <= maxRelDev);
+}
+
 export function computeSavingsRatio(
   transactions: LeakTx[],
   windowDays = 30
@@ -120,8 +214,7 @@ export function computeSavingsRatio(
   }
 
   const monthlySavings = netInflow - operationalOutflow;
-  const rate =
-    netInflow > 0 ? (monthlySavings / netInflow) * 100 : null;
+  const rate = netInflow > 0 ? (monthlySavings / netInflow) * 100 : null;
 
   return {
     window_days: windowDays,
@@ -133,6 +226,15 @@ export function computeSavingsRatio(
   };
 }
 
+/**
+ * Recurring discretionary leaks that look like subscriptions.
+ *
+ * Paths (tenant-agnostic):
+ * 1. Known sub brand → ≥2 hits, tight amount variance, monthly (25–40d) or annual (300–400d) gap
+ * 2. Unknown merchant → ≥3 hits, monthly gap only, tighter variance, not dining/retail PFC/name
+ *
+ * One-off / reimbursed / business already excluded via isExcludedFromBurn.
+ */
 export function detectSubscriptionLeaks(
   transactions: LeakTx[],
   windowDays = 120
@@ -140,23 +242,21 @@ export function detectSubscriptionLeaks(
   const since = new Date();
   since.setDate(since.getDate() - windowDays);
 
-  const groups = new Map<
-    string,
-    { name: string; amounts: number[]; dates: string[] }
-  >();
+  const groups = new Map<string, { name: string; amounts: number[]; dates: string[] }>();
 
   for (const tx of transactions) {
-    // Creep / discretionary only — Bridgecrest, SRP, rent stay off this list.
+    // Creep only; respect one-off / reimbursed / business exclusions.
     if (!isDiscretionaryOutflow(tx)) continue;
+    if (isNonSubscriptionSpend(tx)) continue;
+
     const d = new Date(tx.date);
     if (Number.isNaN(d.getTime()) || d < since) continue;
 
     const amt = Number(tx.amount || 0);
-    if (amt < 4 || amt > 800) continue;
+    // Typical consumer sub band; gyms/family plans can run higher.
+    if (amt < 3 || amt > 250) continue;
 
-    const blob = `${tx.name || ''} ${tx.merchant_name || ''}`.toLowerCase();
     const key = merchantNetKey(tx.name, tx.merchant_name);
-
     const g = groups.get(key) || {
       name: tx.merchant_name || tx.name || key,
       amounts: [],
@@ -170,17 +270,14 @@ export function detectSubscriptionLeaks(
   const leaks: SubscriptionLeak[] = [];
 
   for (const [key, g] of groups) {
-    if (g.amounts.length < 2 && !SUB_HINTS.some((h) => key.includes(h) || g.name.toLowerCase().includes(h))) {
-      continue;
-    }
-    if (g.amounts.length < 2) continue;
+    const blob = g.name.toLowerCase();
+    const known = isKnownSubscriptionMerchant(key, g.name, blob);
 
-    const avg =
-      g.amounts.reduce((s, a) => s + a, 0) / g.amounts.length;
-    const varianceOk = g.amounts.every(
-      (a) => Math.abs(a - avg) / Math.max(avg, 1) < 0.35
-    );
-    if (!varianceOk && g.amounts.length < 3) continue;
+    const minHits = known ? 2 : 3;
+    if (g.amounts.length < minHits) continue;
+
+    // Known brands: allow 35% variance; unknowns need tighter stability.
+    if (!amountVarianceOk(g.amounts, known ? 0.35 : 0.2)) continue;
 
     const sortedDates = [...g.dates].sort();
     const gaps: number[] = [];
@@ -189,24 +286,27 @@ export function detectSubscriptionLeaks(
       const b = new Date(sortedDates[i]).getTime();
       gaps.push((b - a) / (1000 * 60 * 60 * 24));
     }
-    const medianGap =
-      gaps.length > 0
-        ? gaps.sort((x, y) => x - y)[Math.floor(gaps.length / 2)]
-        : 30;
+    const medianGap = median(gaps);
 
-    let cadence: SubscriptionLeak['cadence'] = 'irregular';
-    let estimatedMonthly = avg;
+    let cadence: SubscriptionLeak['cadence'] | null = null;
+    let estimatedMonthly = 0;
+
     if (medianGap >= 25 && medianGap <= 40) {
       cadence = 'monthly';
-      estimatedMonthly = avg;
-    } else if (medianGap >= 300 && medianGap <= 400) {
+      estimatedMonthly = g.amounts.reduce((s, a) => s + a, 0) / g.amounts.length;
+    } else if (known && medianGap >= 300 && medianGap <= 400) {
       cadence = 'annual';
-      estimatedMonthly = avg / 12;
-    } else if (g.amounts.length >= 2) {
-      cadence = medianGap < 45 ? 'monthly' : 'irregular';
-      estimatedMonthly = cadence === 'monthly' ? avg : avg / Math.max(medianGap / 30, 1);
+      estimatedMonthly = g.amounts.reduce((s, a) => s + a, 0) / g.amounts.length / 12;
+    } else if (known && medianGap >= 6 && medianGap <= 9 && g.amounts.length >= 3) {
+      // Weekly memberships (some gyms / boxes).
+      cadence = 'monthly';
+      estimatedMonthly = (g.amounts.reduce((s, a) => s + a, 0) / g.amounts.length) * (30 / medianGap);
     }
 
+    // No loose "gap < 45 ⇒ monthly" fallback — that pulled in restaurants.
+    if (!cadence) continue;
+
+    const avg = g.amounts.reduce((s, a) => s + a, 0) / g.amounts.length;
     const lastIdx = sortedDates.length - 1;
     leaks.push({
       merchant_key: key,
