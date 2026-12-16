@@ -96,12 +96,12 @@ User Context:
 
 Classification Rules:
 For each transaction, determine:
-1. is_internal_transfer (boolean): true if it's a credit card payment, bank transfer, or account sweep.
+1. is_internal_transfer (boolean): true if it's paying a credit card balance (ACH PMT / autopay / "Payment Thank You"), a bank transfer, or account sweep. False for purchases ON the card.
 2. transaction_intent (string): exactly one of:
-   - 'survival' (non-negotiable baseline: mortgage, utilities, baseline groceries, healthcare, insurance)
-   - 'creep' (lifestyle bleed: dining out, entertainment, shopping, hobbies, travel)
-   - 'offense' (capital deployed to assets/debt: debt paydown, investments, 401k, savings)
-   - 'transfer' (internal money movement between own accounts)
+   - 'survival' (non-negotiable baseline: rent/mortgage, utilities, groceries/warehouse clubs like Costco, gas, healthcare, insurance, daycare, required auto/student loan payments)
+   - 'creep' (lifestyle bleed: dining out, entertainment, shopping, hobbies, travel, fitness subs like WHOOP/Peloton, streaming)
+   - 'offense' (capital deployed to assets: investments, 401k, brokerage, voluntary extra debt crush beyond required minimums)
+   - 'transfer' (internal money movement: CC balance payoff, account transfers — never double-count card purchases + payoff)
 
 Return a JSON array of objects with keys:
 - id (string)

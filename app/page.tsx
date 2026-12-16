@@ -27,6 +27,7 @@ import { downloadCsv, rowsToCsv, stampFilename } from '@/lib/format/csv';
 import { formatCategoryLabel } from '@/lib/format/category-label';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import { resolveIntent } from '@/lib/analytics/intent';
 import { isSubscriptionActive } from '@/lib/billing/subscription';
 import { LegalFooter } from '@/components/LegalFooter';
 
@@ -409,21 +410,13 @@ function DashboardContent() {
     .filter((t) => {
       const amt = Number(t.amount || 0);
       const txDate = new Date(t.date);
-      
+
       // Must be within 30 days and a positive debit (outflow)
       if (txDate < thirtyDaysAgo || amt <= 0) return false;
 
-      // Respect database intent / internal transfer flags
-      if (t.is_internal_transfer || t.transaction_intent === 'transfer') {
-        return false;
-      }
-
-      // Exclude financial offense (investments/debt paydown) from base living burn
-      if (t.transaction_intent === 'offense') {
-        return false;
-      }
-
-      return true;
+      const intent = resolveIntent(t);
+      // Living burn = survival + creep; transfers/offense stay out.
+      return intent === 'survival' || intent === 'creep';
     })
     .reduce((sum, t) => sum + Number(t.amount), 0);
 

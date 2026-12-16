@@ -62,6 +62,52 @@ describe('classifyPlaidTransaction', () => {
     expect(result.is_internal_transfer).toBe(false);
     expect(result.transaction_intent).not.toBe('transfer');
   });
+
+  it('marks Amex ACH payoff as transfer', () => {
+    const result = classifyPlaidTransaction(
+      fakeTx({
+        name: 'AMERICAN EXPRESS ACH PMT M9790',
+        amount: 1500,
+        personal_finance_category: {
+          primary: 'LOAN_PAYMENTS',
+          detailed: 'LOAN_PAYMENTS_OTHER_PAYMENT',
+          confidence_level: 'HIGH',
+        },
+      })
+    );
+    expect(result.is_internal_transfer).toBe(true);
+    expect(result.transaction_intent).toBe('transfer');
+  });
+
+  it('marks Costco as survival despite merchandise PFC', () => {
+    const result = classifyPlaidTransaction(
+      fakeTx({
+        name: 'COSTCO WHSE',
+        amount: 180,
+        personal_finance_category: {
+          primary: 'GENERAL_MERCHANDISE',
+          detailed: 'GENERAL_MERCHANDISE_SUPERSTORES',
+          confidence_level: 'HIGH',
+        },
+      })
+    );
+    expect(result.transaction_intent).toBe('survival');
+  });
+
+  it('marks auto loan as survival not offense', () => {
+    const result = classifyPlaidTransaction(
+      fakeTx({
+        name: 'BRIDGECREST',
+        amount: 420,
+        personal_finance_category: {
+          primary: 'LOAN_PAYMENTS',
+          detailed: 'LOAN_PAYMENTS_CAR_PAYMENT',
+          confidence_level: 'VERY_HIGH',
+        },
+      })
+    );
+    expect(result.transaction_intent).toBe('survival');
+  });
 });
 
 describe('toCategoryString', () => {

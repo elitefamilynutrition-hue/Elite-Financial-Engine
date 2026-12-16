@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeSystemIntent,
   countsTowardCategoryBurn,
   isExcludedFromBurn,
   isInternalTransfer,
@@ -49,15 +50,48 @@ describe('resolveIntent', () => {
     ).toBe('creep');
   });
 
-  it('treats auto loan payments as offense not survival', () => {
+  it('treats auto loan payments as survival (required debt service)', () => {
     expect(
       resolveIntent({
         amount: 420,
         name: 'BRIDGECREST',
         category: 'LOAN_PAYMENTS_CAR_PAYMENT',
+        transaction_intent: 'offense',
+      })
+    ).toBe('survival');
+  });
+
+  it('treats Costco as survival even when PFC is merchandise', () => {
+    expect(
+      resolveIntent({
+        amount: 210,
+        name: 'COSTCO WHSE #0421',
+        category: 'GENERAL_MERCHANDISE_SUPERSTORES',
+        transaction_intent: 'creep',
+      })
+    ).toBe('survival');
+  });
+
+  it('treats WHOOP as creep', () => {
+    expect(
+      resolveIntent({
+        amount: 30,
+        name: 'WHOOP',
+        category: 'GENERAL_SERVICES_OTHER_GENERAL_SERVICES',
         transaction_intent: 'survival',
       })
-    ).toBe('offense');
+    ).toBe('creep');
+  });
+
+  it('treats Amex ACH payoff as transfer, not survival', () => {
+    expect(
+      resolveIntent({
+        amount: 2400,
+        name: 'AMERICAN EXPRESS ACH PMT M9790',
+        category: 'LOAN_PAYMENTS_OTHER_PAYMENT',
+        transaction_intent: 'survival',
+      })
+    ).toBe('transfer');
   });
 
   it('honors user_category_override for intent', () => {
@@ -73,6 +107,20 @@ describe('resolveIntent', () => {
   });
 });
 
+describe('computeSystemIntent', () => {
+  it('ignores user override when rewriting system labels', () => {
+    expect(
+      computeSystemIntent({
+        amount: 30,
+        name: 'WHOOP',
+        category: 'GENERAL_SERVICES_OTHER_GENERAL_SERVICES',
+        user_intent_override: 'survival',
+        transaction_intent: 'survival',
+      })
+    ).toBe('creep');
+  });
+});
+
 describe('isInternalTransfer / isExcludedFromBurn', () => {
   it('flags transfer categories', () => {
     expect(
@@ -82,6 +130,16 @@ describe('isInternalTransfer / isExcludedFromBurn', () => {
         category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
       })
     ).toBe(true);
+  });
+
+  it('does not flag Bridgecrest loan payment as internal transfer', () => {
+    expect(
+      isInternalTransfer({
+        amount: 420,
+        name: 'BRIDGECREST',
+        category: 'LOAN_PAYMENTS_CAR_PAYMENT',
+      })
+    ).toBe(false);
   });
 
   it('excludes override reasons and explicit burn flags', () => {

@@ -1,16 +1,20 @@
 /**
  * Single source of truth for how a transaction is bucketed.
  *
- * Precedence: user override → insurer remap → Plaid category inference →
- * explicit DB intent → transfer flags → keywords → survival default.
- * Creep is a deviation warning and never feeds the Survival Floor.
+ * Precedence: user override → reimbursed/business → card ACH payoff (transfer) →
+ * insurer / survival-merchant hints → creep-merchant hints → Plaid category →
+ * stored DB intent → transfer flags → keywords → survival default.
  *
- * Category inference runs before stored `transaction_intent` so shopping /
- * merchandise (e.g. Creed) cannot inflate the Survival Floor when sync left a
- * stale "survival" label on a creep PFC.
+ * Card *purchases* keep survival/creep from PFC/merchant. Paying the card
+ * (ACH PMT / autopay) is transfer so we never double-count payoff + charges.
  */
 
-import { isInsuranceMerchant } from '@/lib/analytics/merchants';
+import {
+  isCardPayoffTransfer,
+  isCreepMerchantHint,
+  isInsuranceMerchant,
+  isSurvivalMerchantHint,
+} from '@/lib/analytics/merchants';
 import { pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
 
 export type TransactionIntent = 'survival' | 'creep' | 'offense' | 'transfer';
@@ -118,8 +122,9 @@ export function inferIntentFromCategory(
 
   if (code.startsWith('LOAN_PAYMENTS')) {
     if (LOAN_PAYMENT_TRANSFER_DETAILED.has(code)) return 'transfer';
-    // Auto / student loan principal — debt destruction, not emergency burn.
-    return 'offense';
+    // Required auto / installment debt service counts as survival for the
+    // emergency floor (must still be paid with no income). Student loans same.
+    return 'survival';
   }
 
   if (SURVIVAL_DETAILED.has(code)) return 'survival';
@@ -182,12 +187,39 @@ function asIntent(value: string | null | undefined): TransactionIntent | null {
 export function isInternalTransfer(tx: ClassifiableTransaction): boolean {
   if (tx.is_internal_transfer) return true;
   if (asIntent(tx.user_intent_override) === 'transfer') return true;
-  if (tx.transaction_intent === 'transfer') return true;
+  if (asIntent(tx.transaction_intent) === 'transfer') return true;
+  if (isCardPayoffTransfer(tx.name, tx.merchant_name)) return true;
   const cat = (effectiveCategory(tx) || '').toUpperCase();
   if (PLAID_TRANSFER_CATEGORIES.some((c) => cat.includes(c))) {
     return true;
   }
-  return matchesAny(tx, NON_OPERATIONAL_KEYWORDS);
+  // Avoid bare "payment" alone — that false-positives loan servicers (Bridgecrest).
+  const blob = haystack(tx);
+  if (blob.includes('thank you') || blob.includes('autopay')) return true;
+  if (blob.includes('credit card') && blob.includes('payment')) return true;
+  if (blob.includes('transfer') || blob.includes('wire') || blob.includes('deposit')) return true;
+  if (blob.includes('brokerage') || blob.includes('payroll')) return true;
+  return false;
+}
+
+/**
+ * System intent from name / merchant / Plaid category only.
+ * Ignores user overrides and any previously stored `transaction_intent` —
+ * used when rewriting DB labels after rule changes (reclassify).
+ */
+export function computeSystemIntent(tx: ClassifiableTransaction): TransactionIntent {
+  return resolveIntent({
+    amount: tx.amount,
+    name: tx.name,
+    merchant_name: tx.merchant_name,
+    category: tx.category,
+    user_category_override: null,
+    transaction_intent: null,
+    is_internal_transfer: false,
+    user_intent_override: null,
+    exclude_from_burn: null,
+    override_reason: null,
+  });
 }
 
 /**
@@ -203,6 +235,11 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
     return 'transfer';
   }
 
+  // Paying the credit card ≠ new spend (charges already categorized on the card).
+  if (isCardPayoffTransfer(tx.name, tx.merchant_name)) {
+    return 'transfer';
+  }
+
   const category = effectiveCategory(tx);
 
   // Insurers are survival even when Plaid/DB stored creep + GENERAL_SERVICES_INSURANCE.
@@ -213,8 +250,11 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
     return 'survival';
   }
 
-  // Prefer live PFC inference over a possibly stale synced transaction_intent
-  // (shopping / merchandise must not pad the Survival Floor).
+  // Merchant hints beat bad PFC (Costco merchandise→creep, WHOOP→survival default, etc.).
+  if (isCreepMerchantHint(tx.name, tx.merchant_name)) return 'creep';
+  if (isSurvivalMerchantHint(tx.name, tx.merchant_name)) return 'survival';
+
+  // Prefer live PFC inference over a possibly stale synced transaction_intent.
   const fromCategory = inferIntentFromCategory(category);
   if (fromCategory) return fromCategory;
 
@@ -222,7 +262,7 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
   if (explicit) return explicit;
 
   if (tx.is_internal_transfer) return 'transfer';
-  if (matchesAny(tx, NON_OPERATIONAL_KEYWORDS)) return 'transfer';
+  if (isInternalTransfer(tx)) return 'transfer';
   if (matchesAny(tx, DISCRETIONARY_KEYWORDS)) return 'creep';
 
   return 'survival';

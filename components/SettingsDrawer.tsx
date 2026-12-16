@@ -18,6 +18,7 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
   const [loading, setLoading] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
+  const [reclassifyLoading, setReclassifyLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -68,6 +69,30 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
       });
     } finally {
       setExportLoading(false);
+    }
+  };
+
+  const reclassifyTransactions = async () => {
+    setReclassifyLoading(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/transactions/reclassify', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Reclassify failed (${res.status})`);
+      }
+      setStatusMsg({
+        text: `Reclassified ${data.updated ?? 0} of ${data.scanned ?? 0} transactions (${data.unchanged ?? 0} unchanged). Manual overrides kept.`,
+        type: 'success',
+      });
+      onSaved();
+    } catch (err: unknown) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : 'Reclassify failed.',
+        type: 'error',
+      });
+    } finally {
+      setReclassifyLoading(false);
     }
   };
 
@@ -599,6 +624,18 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
 
               <div className="border-t border-zinc-800 pt-4 space-y-3">
                 <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">Your data</p>
+                <button
+                  type="button"
+                  onClick={reclassifyTransactions}
+                  disabled={reclassifyLoading}
+                  className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-700 text-zinc-100 font-semibold py-2.5 px-4 rounded-lg transition text-sm"
+                >
+                  {reclassifyLoading ? 'Re-categorizing…' : 'Reset AI categories'}
+                </button>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  Re-runs system intent on every transaction (Costco, card payoffs, loans, etc.).
+                  Keeps your manual overrides and disputes.
+                </p>
                 <button
                   type="button"
                   onClick={exportAccountData}
