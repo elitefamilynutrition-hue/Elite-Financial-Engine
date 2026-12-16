@@ -40,18 +40,37 @@ export interface NamedSinkingFund {
   recurring_schedule: string | null;
 }
 
-export interface SurvivalCorrelationProposal {
-  id: string;
-  outflow_id: string;
-  outflow_name: string;
-  outflow_date: string;
-  outflow_amount: number;
+export interface SurvivalCorrelationCandidate {
   credit_id: string;
   credit_name: string;
   credit_date: string;
   credit_amount: number;
   confidence: 'high' | 'medium';
   reason: string;
+}
+
+/** One charge with ranked possible credits for the user to pick or dismiss. */
+export interface SurvivalCorrelationGroup {
+  outflow_id: string;
+  outflow_name: string;
+  outflow_date: string;
+  outflow_amount: number;
+  candidates: SurvivalCorrelationCandidate[];
+}
+
+/** Flat pair shape (tests / legacy). Prefer `correlation_groups` in UI. */
+export interface SurvivalCorrelationProposal extends SurvivalCorrelationCandidate {
+  id: string;
+  outflow_id: string;
+  outflow_name: string;
+  outflow_date: string;
+  outflow_amount: number;
+}
+
+/** Persisted "not related" — creditId null dismisses the whole outflow. */
+export interface CorrelationDismissal {
+  outflowId: string;
+  creditId: string | null;
 }
 
 export interface NettedSurvivalResult {
@@ -65,8 +84,10 @@ export interface NettedSurvivalResult {
   /** Amount removed because an insurance sinking pad already covers insurers. */
   insurance_suppressed: number;
   insurance_pad_active: boolean;
-  /** Uncertain matches — ask the user before linking. */
+  /** Uncertain matches — ask the user before linking (flat best-per-outflow). */
   proposals: SurvivalCorrelationProposal[];
+  /** Charge → list of possible credits (preferred UI). */
+  correlation_groups: SurvivalCorrelationGroup[];
   /** Per-merchant net amounts still counting toward the floor. */
   merchant_nets: {
     merchant_key: string;
@@ -176,6 +197,29 @@ function pushProposalsForOutflow(
   }
 }
 
+function isOutflowDismissed(outflowId: string, dismissals: CorrelationDismissal[]): boolean {
+  return dismissals.some((d) => d.outflowId === outflowId && d.creditId == null);
+}
+
+function isPairDismissed(
+  outflowId: string,
+  creditId: string,
+  dismissals: CorrelationDismissal[]
+): boolean {
+  return dismissals.some(
+    (d) =>
+      d.outflowId === outflowId &&
+      (d.creditId == null || d.creditId === creditId)
+  );
+}
+
+function candidateRank(c: SurvivalCorrelationCandidate, outflowAmount: number): number {
+  return (
+    (c.confidence === 'high' ? 2 : 1) -
+    Math.abs(outflowAmount - c.credit_amount) / Math.max(outflowAmount, 1)
+  );
+}
+
 /**
  * Net survival outflows in-window. Auto-applies strong credit matches;
  * returns medium/high proposals when a human should confirm.
@@ -183,10 +227,17 @@ function pushProposalsForOutflow(
 export function netSurvivalSpend(
   transactions: NettableTx[],
   sinkingFunds: NamedSinkingFund[],
-  opts?: { now?: Date; windowDays?: number }
+  opts?: {
+    now?: Date;
+    windowDays?: number;
+    dismissals?: CorrelationDismissal[];
+    maxCandidatesPerOutflow?: number;
+  }
 ): NettedSurvivalResult {
   const now = opts?.now ?? new Date();
   const windowDays = opts?.windowDays ?? SURVIVAL_NET_WINDOW_DAYS;
+  const dismissals = opts?.dismissals ?? [];
+  const maxCandidates = opts?.maxCandidatesPerOutflow ?? 5;
   const windowStart = new Date(now);
   windowStart.setDate(windowStart.getDate() - windowDays);
 
@@ -250,7 +301,7 @@ export function netSurvivalSpend(
     // Still scan for refund correlations so the user can mark reimbursed for burn hygiene.
     if (suppressForPad) {
       insuranceSuppressed += raw;
-      if (tx.id && !tx.reimbursement_tx_id) {
+      if (tx.id && !tx.reimbursement_tx_id && !isOutflowDismissed(tx.id, dismissals)) {
         pushProposalsForOutflow(tx, raw, mKey, creditRows, usedCreditIds, proposals);
       }
       continue;
@@ -284,7 +335,7 @@ export function netSurvivalSpend(
     if (net <= 0.009) continue;
 
     // Uncertain correlations → ask user (do not auto-net).
-    if (tx.id && !tx.reimbursement_tx_id) {
+    if (tx.id && !tx.reimbursement_tx_id && !isOutflowDismissed(tx.id, dismissals)) {
       pushProposalsForOutflow(tx, net, mKey, creditRows, usedCreditIds, proposals);
     }
 
@@ -295,19 +346,51 @@ export function netSurvivalSpend(
     merchantMap.set(mKey, g);
   }
 
-  // Dedupe proposals: one outflow → best credit candidate only.
-  const bestByOutflow = new Map<string, SurvivalCorrelationProposal>();
+  // Group by outflow → ranked credit list (skip dismissed pairs / whole outflows).
+  const byOutflow = new Map<string, SurvivalCorrelationGroup>();
   for (const p of proposals) {
-    const prev = bestByOutflow.get(p.outflow_id);
-    if (!prev) {
-      bestByOutflow.set(p.outflow_id, p);
-      continue;
+    if (isPairDismissed(p.outflow_id, p.credit_id, dismissals)) continue;
+    const group = byOutflow.get(p.outflow_id) || {
+      outflow_id: p.outflow_id,
+      outflow_name: p.outflow_name,
+      outflow_date: p.outflow_date,
+      outflow_amount: p.outflow_amount,
+      candidates: [],
+    };
+    if (!group.candidates.some((c) => c.credit_id === p.credit_id)) {
+      group.candidates.push({
+        credit_id: p.credit_id,
+        credit_name: p.credit_name,
+        credit_date: p.credit_date,
+        credit_amount: p.credit_amount,
+        confidence: p.confidence,
+        reason: p.reason,
+      });
     }
-    const rank = (c: SurvivalCorrelationProposal) =>
-      (c.confidence === 'high' ? 2 : 1) -
-      Math.abs(c.outflow_amount - c.credit_amount) / Math.max(c.outflow_amount, 1);
-    if (rank(p) > rank(prev)) bestByOutflow.set(p.outflow_id, p);
+    byOutflow.set(p.outflow_id, group);
   }
+
+  const correlation_groups = [...byOutflow.values()]
+    .map((g) => ({
+      ...g,
+      candidates: [...g.candidates]
+        .sort((a, b) => candidateRank(b, g.outflow_amount) - candidateRank(a, g.outflow_amount))
+        .slice(0, maxCandidates),
+    }))
+    .filter((g) => g.candidates.length > 0)
+    .slice(0, 8);
+
+  const flatProposals: SurvivalCorrelationProposal[] = correlation_groups.map((g) => {
+    const best = g.candidates[0];
+    return {
+      id: `${g.outflow_id}:${best.credit_id}`,
+      outflow_id: g.outflow_id,
+      outflow_name: g.outflow_name,
+      outflow_date: g.outflow_date,
+      outflow_amount: g.outflow_amount,
+      ...best,
+    };
+  });
 
   let coveredDays = windowDays;
   if (oldestMs != null && newestMs != null) {
@@ -333,7 +416,8 @@ export function netSurvivalSpend(
     credit_netted: round2(creditNetted),
     insurance_suppressed: round2(insuranceSuppressed),
     insurance_pad_active: insurancePadActive,
-    proposals: [...bestByOutflow.values()].slice(0, 8),
+    proposals: flatProposals,
+    correlation_groups,
     merchant_nets,
   };
 }

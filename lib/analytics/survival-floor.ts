@@ -1,7 +1,9 @@
 import {
   netSurvivalSpend,
+  type CorrelationDismissal,
   type NamedSinkingFund,
   type NettableTx,
+  type SurvivalCorrelationGroup,
   type SurvivalCorrelationProposal,
 } from '@/lib/analytics/survival-netting';
 
@@ -36,6 +38,7 @@ export interface SurvivalFloorResult {
   insurance_suppressed: number;
   insurance_pad_active: boolean;
   proposals: SurvivalCorrelationProposal[];
+  correlation_groups: SurvivalCorrelationGroup[];
   merchant_nets: {
     merchant_key: string;
     display_name: string;
@@ -69,15 +72,18 @@ export function computeSurvivalFloor({
   sinkingFunds,
   targetMonths = DEFAULT_TARGET_MONTHS,
   now = new Date(),
+  dismissals,
 }: {
   transactions: NettableTx[];
   sinkingFunds: SinkingFund[];
   targetMonths?: number | null;
   now?: Date;
+  dismissals?: CorrelationDismissal[];
 }): SurvivalFloorResult {
   const netted = netSurvivalSpend(transactions, sinkingFunds, {
     now,
     windowDays: SURVIVAL_WINDOW_DAYS,
+    dismissals,
   });
 
   const baseMonthlyBurn = netted.survival_spend / (netted.covered_days / 30);
@@ -99,6 +105,7 @@ export function computeSurvivalFloor({
     insurance_suppressed: netted.insurance_suppressed,
     insurance_pad_active: netted.insurance_pad_active,
     proposals: netted.proposals,
+    correlation_groups: netted.correlation_groups,
     merchant_nets: netted.merchant_nets,
   };
 }

@@ -62,10 +62,24 @@ export async function GET() {
       Number(financials.profile?.annual_gross_salary || 0)
     );
 
+    // Persisted "not related" answers — table may be missing until migration applied.
+    let correlationDismissals: { outflowId: string; creditId: string | null }[] = [];
+    const { data: dismissRows, error: dismissErr } = await supabase
+      .from('survival_correlation_dismissals')
+      .select('outflow_tx_id, credit_tx_id')
+      .eq('user_id', user.id);
+    if (!dismissErr && dismissRows) {
+      correlationDismissals = dismissRows.map((r) => ({
+        outflowId: r.outflow_tx_id as string,
+        creditId: (r.credit_tx_id as string | null) ?? null,
+      }));
+    }
+
     const survival = computeSurvivalFloor({
       transactions: financials.transactions,
       sinkingFunds: financials.sinkingFunds,
       targetMonths: Number(financials.profile?.target_emergency_months || 0) || null,
+      dismissals: correlationDismissals,
     });
 
     const burn = aggregateCategoryBurn(recentTx as never, liveSet, 30);
@@ -169,7 +183,8 @@ export async function GET() {
           insurance_pad_active: survival.insurance_pad_active,
           top_merchants: survivalBreakdown.contributors,
         },
-        survival_correlations: survival.proposals,
+        survival_correlations: survival.correlation_groups,
+        survival_correlation_pairs: survival.proposals,
         wealth_quota_meta: {
           rate_pct: 20,
           gross_annual: quota.gross_annual,

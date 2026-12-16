@@ -13,7 +13,7 @@ import { CategoryBurnDrawer } from '@/components/CategoryBurnDrawer';
 import { AnomalyReviewPanel, type AnomalyItem } from '@/components/AnomalyReviewPanel';
 import {
   SurvivalCorrelationPanel,
-  type SurvivalCorrelationItem,
+  type SurvivalCorrelationGroup,
 } from '@/components/SurvivalCorrelationPanel';
 import DayZeroIntake from '@/components/DayZeroIntake';
 import { createBrowserSupabaseClient } from '@/lib/supabase-browser';
@@ -79,7 +79,7 @@ function DashboardContent() {
   const [burnCreepTotal, setBurnCreepTotal] = useState<number | null>(null);
   const [burnTopMerchants, setBurnTopMerchants] = useState<BurnMerchantRow[]>([]);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
-  const [survivalCorrelations, setSurvivalCorrelations] = useState<SurvivalCorrelationItem[]>([]);
+  const [survivalCorrelations, setSurvivalCorrelations] = useState<SurvivalCorrelationGroup[]>([]);
   const [sinkingFunds, setSinkingFunds] = useState<
     { id?: string | number; fund_name?: string; target_amount: number; recurring_schedule?: string; due_date?: string }[]
   >([]);

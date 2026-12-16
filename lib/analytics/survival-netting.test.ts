@@ -105,5 +105,33 @@ describe('netSurvivalSpend', () => {
     expect(result.proposals.length).toBeGreaterThan(0);
     expect(result.proposals[0]?.outflow_id).toBe('out-1');
     expect(result.proposals[0]?.credit_id).toBe('cred-1');
+    expect(result.correlation_groups.length).toBeGreaterThan(0);
+    expect(result.correlation_groups[0]?.candidates.length).toBeGreaterThan(0);
+  });
+
+  it('hides proposals after whole-outflow dismissal', () => {
+    const result = netSurvivalSpend(
+      [
+        {
+          id: 'out-1',
+          amount: 500,
+          date: daysAgo(12),
+          name: 'ACME MEDICAL',
+          category: 'MEDICAL_PRIMARY_CARE',
+          transaction_intent: 'survival',
+        },
+        {
+          id: 'cred-1',
+          amount: -500,
+          date: daysAgo(10),
+          name: 'AMEX CREDIT PENDING',
+          category: 'TRANSFER_IN_ACCOUNT_TRANSFER',
+        },
+      ],
+      [],
+      { dismissals: [{ outflowId: 'out-1', creditId: null }] }
+    );
+    expect(result.correlation_groups.length).toBe(0);
+    expect(result.proposals.length).toBe(0);
   });
 });

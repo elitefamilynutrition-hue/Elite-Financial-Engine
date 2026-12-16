@@ -408,6 +408,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Apply `plaid_webhook_receipts` migration | ☐ ops | SQL authored; run in Supabase |
 | Apply `households` migration | ☐ ops | `20261126000000_households.sql` |
 | Apply `user_category_override` migration | ☐ ops | `20261211000000_user_category_override.sql` |
+| Apply `survival_correlation_dismissals` migration | ☐ ops | `20261216000000_survival_correlation_dismissals.sql` — persist match dismissals |
 | Webhook job queue | skipped for now | Revisit only if Plaid webhook/sync timeouts appear |
 | Affiliate live CTA | skipped | Flag exists; need counsel disclosure copy |
 | Counsel-reviewed legal | open | Stubs + `/legal` hub — not a substitute for lawyer review |
