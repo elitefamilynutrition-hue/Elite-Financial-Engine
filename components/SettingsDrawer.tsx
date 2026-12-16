@@ -156,6 +156,7 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
     retirement_ytd_hsa: 0,
     retirement_ytd_as_of: '',
     retirement_ytd_source: '',
+    prior_year_federal_tax: 0,
   });
 
   // Sinking Funds State
@@ -210,6 +211,7 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
           retirement_ytd_hsa: Number(profileData.retirement_ytd_hsa || 0),
           retirement_ytd_as_of: profileData.retirement_ytd_as_of || '',
           retirement_ytd_source: profileData.retirement_ytd_source || '',
+          prior_year_federal_tax: Number(profileData.prior_year_federal_tax || 0),
         });
       }
 
@@ -278,6 +280,7 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
           retirement_ytd_employee: profile.retirement_ytd_employee || 0,
           retirement_ytd_employer: profile.retirement_ytd_employer || 0,
           retirement_ytd_hsa: profile.retirement_ytd_hsa || 0,
+          prior_year_federal_tax: profile.prior_year_federal_tax || 0,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -572,6 +575,21 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
                   >
                     Job change — clear institution YTD
                   </button>
+
+                  <div className="pt-2">
+                    <label className="block text-zinc-500 mb-1 text-xs">Prior-year federal tax ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={profile.prior_year_federal_tax}
+                      onChange={(e) => setProfile({ ...profile, prior_year_federal_tax: Number(e.target.value) })}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      placeholder="Form 1040 total tax"
+                    />
+                    <p className="text-[10px] text-zinc-600 mt-1">
+                      Used for safe-harbor underpayment coaching on the tax break-even card.
+                    </p>
+                  </div>
                 </div>
               </div>
 

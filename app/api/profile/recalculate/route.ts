@@ -51,6 +51,7 @@ export async function POST(request: Request) {
         'retirement_ytd_hsa',
         'retirement_ytd_as_of',
         'retirement_ytd_source',
+        'prior_year_federal_tax',
       ] as const;
 
       for (const key of allow) {

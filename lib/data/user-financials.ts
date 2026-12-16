@@ -64,6 +64,12 @@ export interface FinancialProfile {
   retirement_ytd_hsa?: number | string | null;
   retirement_ytd_as_of?: string | null;
   retirement_ytd_source?: string | null;
+  prior_year_federal_tax?: number | string | null;
+  health_plan_type?: string | null;
+  mega_backdoor_eligible?: boolean | null;
+  traditional_ira_balance?: number | string | null;
+  dependents_count?: number | null;
+  state_of_residence?: string | null;
   [key: string]: unknown;
 }
 

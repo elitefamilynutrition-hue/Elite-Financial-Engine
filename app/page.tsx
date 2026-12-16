@@ -723,7 +723,7 @@ function DashboardContent() {
                   Ingesting dynamic telemetry...
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
                     <h3 className="text-sm font-semibold text-indigo-400 uppercase tracking-wider">20% Wealth Quota</h3>
                     <p className="text-[11px] text-zinc-500 leading-relaxed">
@@ -739,6 +739,18 @@ function DashboardContent() {
                         <span>Gross Target (Annual):</span>
                         <span>${Number(baselineTelemetry.wealth_quota.gross_target).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
+                      {baselineTelemetry.wealth_quota_limits?.employee_401k_cap != null && (
+                        <div className="flex justify-between text-xs text-zinc-400">
+                          <span>
+                            IRS employee 401(k) max ({baselineTelemetry.wealth_quota_limits.tax_year}):
+                          </span>
+                          <span>
+                            ${Number(baselineTelemetry.wealth_quota_limits.employee_401k_cap).toLocaleString('en-US', {
+                              maximumFractionDigits: 0,
+                            })}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-xs text-zinc-400">
                         <span>Upstream Credited:</span>
                         <span className="text-emerald-400">${Number(baselineTelemetry.wealth_quota.upstream_credited).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -784,27 +796,133 @@ function DashboardContent() {
                           </div>
                         </div>
                       )}
+                      {baselineTelemetry.wealth_quota_limits?.employee_401k_cap != null && (
+                        <div className="pt-2">
+                          <div className="flex justify-between text-[10px] text-zinc-500 mb-1">
+                            <span>Employee 401(k) vs IRS cap (match excluded)</span>
+                            <span>
+                              {Number(baselineTelemetry.wealth_quota_limits.employee_401k_progress_pct || 0).toFixed(0)}%
+                            </span>
+                          </div>
+                          <div className="w-full bg-zinc-800 rounded-full h-1.5">
+                            <div
+                              className="h-1.5 rounded-full bg-emerald-600"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Number(baselineTelemetry.wealth_quota_limits.employee_401k_progress_pct) || 0
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <MetricExplain
                       tone={
                         Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
                           ? 'good'
-                          : Number(baselineTelemetry.wealth_quota_meta?.progress_pct || 0) >= 50
+                          : baselineTelemetry.wealth_quota_next_steps?.quota_exceeds_401k_cap
                             ? 'ok'
-                            : 'neutral'
+                            : Number(baselineTelemetry.wealth_quota_meta?.progress_pct || 0) >= 50
+                              ? 'ok'
+                              : 'neutral'
                       }
                       headline={
-                        Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
+                        baselineTelemetry.wealth_quota_next_steps?.headline ||
+                        (Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
                           ? 'Quota maximized via paycheck + match'
-                          : 'Still have room under the 20% rule'
+                          : 'Still have room under the 20% rule')
                       }
                       body={
-                        Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
+                        baselineTelemetry.wealth_quota_next_steps?.body ||
+                        (Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement) <= 0
                           ? '401k/match/HSA already cover 20% of gross. Next levers: crush high-interest debt or taxable brokerage — not more quota math.'
-                          : `About $${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo still needs investing (or higher deferrals) to hit 20% of gross. Employer match counts; update Institution YTD in Settings after a job switch.`
+                          : `About $${Number(baselineTelemetry.wealth_quota.remaining_monthly_requirement).toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo still needs investing (or higher deferrals) to hit 20% of gross.`)
                       }
                     />
                   </div>
+
+                  {baselineTelemetry.tax_break_even && (
+                    <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
+                      <h3 className="text-sm font-semibold text-sky-400 uppercase tracking-wider">
+                        Tax Break-Even ({baselineTelemetry.tax_break_even.tax_year})
+                      </h3>
+                      <p className="text-[11px] text-zinc-500 leading-relaxed">
+                        Estimated liability vs paycheck withholding so you can aim to break even by year-end.
+                        City/local tax not modeled.
+                      </p>
+                      <div className="flex justify-between items-baseline">
+                        <span className="text-2xl font-bold text-white">
+                          {Number(baselineTelemetry.tax_break_even.gap_to_break_even) > 0 ? '+' : ''}
+                          ${Number(baselineTelemetry.tax_break_even.gap_to_break_even).toLocaleString('en-US', {
+                            minimumFractionDigits: 0,
+                            maximumFractionDigits: 0,
+                          })}
+                        </span>
+                        <span className="text-xs text-zinc-500">
+                          {Number(baselineTelemetry.tax_break_even.gap_to_break_even) > 0
+                            ? 'Shortfall (EOY)'
+                            : 'Surplus / on track'}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-xs text-zinc-400">
+                          <span>Est. liability (fed{baselineTelemetry.tax_break_even.state_modeled ? '+state' : ''}):</span>
+                          <span>
+                            ${Number(baselineTelemetry.tax_break_even.liability_annual).toLocaleString('en-US', {
+                              maximumFractionDigits: 0,
+                            })}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs text-zinc-400">
+                          <span>Withheld (projected EOY):</span>
+                          <span>
+                            ${Number(baselineTelemetry.tax_break_even.withheld_projected_eoy).toLocaleString('en-US', {
+                              maximumFractionDigits: 0,
+                            })}
+                          </span>
+                        </div>
+                        {Number(baselineTelemetry.tax_break_even.extra_per_paycheck) > 0 && (
+                          <div className="flex justify-between text-xs text-amber-300/90">
+                            <span>Extra per remaining paycheck:</span>
+                            <span>
+                              ${Number(baselineTelemetry.tax_break_even.extra_per_paycheck).toLocaleString('en-US', {
+                                maximumFractionDigits: 0,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                        {baselineTelemetry.tax_break_even.safe_harbor_target != null && (
+                          <div className="flex justify-between text-[10px] text-zinc-500">
+                            <span>Safe-harbor target</span>
+                            <span>
+                              ${Number(baselineTelemetry.tax_break_even.safe_harbor_target).toLocaleString('en-US', {
+                                maximumFractionDigits: 0,
+                              })}
+                              {baselineTelemetry.tax_break_even.safe_harbor_met_projected
+                                ? ' · on pace'
+                                : ' · behind'}
+                            </span>
+                          </div>
+                        )}
+                        <p className="text-[10px] text-zinc-600 pt-1">
+                          {baselineTelemetry.tax_break_even.marginal_bracket_pct}% marginal · taxable ~
+                          ${Number(baselineTelemetry.tax_break_even.taxable_income_est).toLocaleString('en-US', {
+                            maximumFractionDigits: 0,
+                          })}
+                          {baselineTelemetry.tax_break_even.state_note
+                            ? ` · ${baselineTelemetry.tax_break_even.state_note}`
+                            : ''}
+                        </p>
+                      </div>
+                      <MetricExplain
+                        tone={baselineTelemetry.tax_break_even.on_track ? 'good' : 'ok'}
+                        headline={baselineTelemetry.tax_break_even.headline}
+                        body={baselineTelemetry.tax_break_even.body}
+                      />
+                    </div>
+                  )}
 
                   <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
                     <div className="flex flex-wrap items-center justify-between gap-2">

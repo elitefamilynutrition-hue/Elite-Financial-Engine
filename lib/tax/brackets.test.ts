@@ -18,7 +18,7 @@ describe('normalizeFilingStatus', () => {
 
 describe('calculateMarginalBracket', () => {
   it('exposes the planning table year', () => {
-    expect(TAX_TABLE_YEAR).toBe(2025);
+    expect(TAX_TABLE_YEAR).toBe(2026);
   });
 
   it('returns 10% for income under the first single bracket after deduction', () => {

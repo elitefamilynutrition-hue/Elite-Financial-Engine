@@ -23,6 +23,8 @@ export interface Paystub {
   employer_401k_match?: number | string | null;
   healthcare_premiums?: number | string | null;
   other_deductions?: number | string | null;
+  federal_tax_withheld?: number | string | null;
+  state_tax_withheld?: number | string | null;
   /** Calendar YTD employee 401k/Roth deferrals from the stub (when printed). */
   ytd_employee_deferrals?: number | string | null;
   /** Calendar YTD employer match from the stub (when printed). */

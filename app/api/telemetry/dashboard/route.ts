@@ -6,6 +6,8 @@ import { getServiceSupabase } from '@/lib/supabase-admin';
 import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
 import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
+import { computeWealthQuotaNextSteps } from '@/lib/analytics/wealth-quota-next-steps';
+import { computeTaxBreakEven } from '@/lib/tax/break-even';
 import { aggregateCategoryBurn, detectAnomalies } from '@/lib/analytics/burn-aggregate';
 import { computeSavingsRatio, detectSubscriptionLeaks } from '@/lib/analytics/savings-leak';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
@@ -61,6 +63,32 @@ export async function GET() {
     const quota = computeWealthQuota(financials.latestPaystub, {
       fallbackAnnualSalary: Number(financials.profile?.annual_gross_salary || 0),
       institutionYtd: institutionYtdFromProfile(financials.profile),
+    });
+
+    const stub = financials.latestPaystub;
+    const periodEmployee =
+      Number(stub?.pre_tax_401k || 0) + Number(stub?.post_tax_roth_401k || 0);
+    const nextSteps = computeWealthQuotaNextSteps({
+      quota,
+      age: financials.profile?.current_age,
+      ytdEmployeeDeferrals:
+        financials.profile?.retirement_ytd_employee ?? stub?.ytd_employee_deferrals,
+      ytdHsa: financials.profile?.retirement_ytd_hsa ?? stub?.ytd_hsa,
+      periodEmployeeDeferral: periodEmployee,
+      periodHsa: Number(stub?.hsa_contribution || 0),
+      healthPlanType: financials.profile?.health_plan_type as string | null | undefined,
+      dependentsCount: Number(financials.profile?.dependents_count || 0),
+      megaBackdoorEligible: Boolean(financials.profile?.mega_backdoor_eligible),
+      traditionalIraBalance: financials.profile?.traditional_ira_balance,
+    });
+
+    const taxBreakEven = computeTaxBreakEven({
+      stub,
+      annualGrossSalary: financials.profile?.annual_gross_salary,
+      annualBonus: financials.profile?.annual_bonus_target,
+      filingStatus: financials.profile?.relationship_status,
+      stateOfResidence: financials.profile?.state_of_residence as string | null | undefined,
+      priorYearFederalTax: financials.profile?.prior_year_federal_tax,
     });
 
     // Persisted "not related" answers — table may be missing until migration applied.
@@ -203,6 +231,55 @@ export async function GET() {
             quota.target_annual > 0
               ? Math.min(100, (quota.credited_annual / quota.target_annual) * 100)
               : 0,
+        },
+        wealth_quota_limits: {
+          tax_year: nextSteps.limits.tax_year,
+          employee_401k_cap: nextSteps.employee_401k_cap,
+          employee_401k_ytd: nextSteps.limits.employee_401k.ytd,
+          employee_401k_remaining: nextSteps.limits.employee_401k.remaining,
+          employee_401k_progress_pct:
+            nextSteps.employee_401k_cap > 0
+              ? Math.min(
+                  100,
+                  (nextSteps.limits.employee_401k.ytd / nextSteps.employee_401k_cap) * 100
+                )
+              : 0,
+          hsa_cap: nextSteps.limits.hsa?.limit ?? null,
+          hsa_remaining: nextSteps.limits.hsa?.remaining ?? null,
+          ira_cap: nextSteps.limits.ira.limit,
+          note: nextSteps.limits.note,
+        },
+        wealth_quota_next_steps: {
+          quota_exceeds_401k_cap: nextSteps.quota_exceeds_401k_cap,
+          maxable_tax_advantaged: nextSteps.maxable_tax_advantaged,
+          overflow_to_taxable_path: nextSteps.overflow_to_taxable_path,
+          projected_401k_max_date: nextSteps.projected_401k_max_date,
+          next_vehicle: nextSteps.next_vehicle,
+          next_vehicle_label: nextSteps.next_vehicle_label,
+          monthly_redirect_after_max: nextSteps.monthly_redirect_after_max,
+          headline: nextSteps.headline,
+          body: nextSteps.body,
+        },
+        tax_break_even: {
+          tax_year: taxBreakEven.tax_year,
+          liability_annual: taxBreakEven.liability_annual,
+          federal_liability: taxBreakEven.federal_liability,
+          state_liability: taxBreakEven.state_liability,
+          state_modeled: taxBreakEven.state_modeled,
+          state_note: taxBreakEven.state_note,
+          taxable_income_est: taxBreakEven.taxable_income_est,
+          marginal_bracket_pct: taxBreakEven.marginal_bracket_pct,
+          withheld_ytd_est: taxBreakEven.withheld_ytd_est,
+          withheld_projected_eoy: taxBreakEven.withheld_projected_eoy,
+          gap_to_break_even: taxBreakEven.gap_to_break_even,
+          extra_per_paycheck: taxBreakEven.extra_per_paycheck,
+          periods_remaining_est: taxBreakEven.periods_remaining_est,
+          on_track: taxBreakEven.on_track,
+          safe_harbor_target: taxBreakEven.safe_harbor_target,
+          safe_harbor_met_projected: taxBreakEven.safe_harbor_met_projected,
+          headline: taxBreakEven.headline,
+          body: taxBreakEven.body,
+          note: taxBreakEven.note,
         },
       },
     });
