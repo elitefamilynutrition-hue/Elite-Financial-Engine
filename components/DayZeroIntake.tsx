@@ -29,6 +29,8 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
     relationship_status: 'Single',
     dependents_count: 0,
     state_of_residence: '',
+    city: '',
+    postal_code: '',
     housing_status: 'Rent',
     living_trust_established: false,
     term_life_coverage: '',
@@ -175,6 +177,8 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
           employment_type: formData.employment_type,
           housing_status: formData.housing_status,
           state_of_residence: formData.state_of_residence,
+          city: formData.city || null,
+          postal_code: formData.postal_code || null,
           health_plan_type: formData.health_plan_type,
           traditional_ira_balance: parseFloat(formData.traditional_ira_balance as string) || 0,
           term_life_coverage: formData.term_life_coverage ? parseFloat(formData.term_life_coverage as string) : 0,
@@ -250,6 +254,34 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
                   <input type="text" maxLength={2} value={formData.state_of_residence} onChange={e => updateForm('state_of_residence', e.target.value.toUpperCase())} className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-white placeholder-zinc-700" placeholder="e.g., AZ, TX, NY" />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-zinc-400 mb-1">City</label>
+                  <input
+                    type="text"
+                    value={formData.city}
+                    onChange={e => updateForm('city', e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-white placeholder-zinc-700"
+                    placeholder="e.g., Phoenix"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-zinc-400 mb-1">ZIP</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={formData.postal_code}
+                    onChange={e => updateForm('postal_code', e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-white placeholder-zinc-700"
+                    placeholder="85001"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-zinc-500 -mt-2">
+                City/ZIP unlocks curated local wage-tax estimates (NYC, Philly, Detroit, many OH cities, etc.).
+              </p>
 
               <div className="grid grid-cols-3 gap-4">
                 <div>

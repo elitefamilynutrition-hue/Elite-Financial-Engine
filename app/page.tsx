@@ -850,7 +850,7 @@ function DashboardContent() {
                       </h3>
                       <p className="text-[11px] text-zinc-500 leading-relaxed">
                         Estimated liability vs paycheck withholding so you can aim to break even by year-end.
-                        City/local tax not modeled.
+                        Local wage tax uses city/ZIP when curated.
                       </p>
                       <div className="flex justify-between items-baseline">
                         <span className="text-2xl font-bold text-white">
@@ -868,13 +868,30 @@ function DashboardContent() {
                       </div>
                       <div className="space-y-1">
                         <div className="flex justify-between text-xs text-zinc-400">
-                          <span>Est. liability (fed{baselineTelemetry.tax_break_even.state_modeled ? '+state' : ''}):</span>
+                          <span>
+                            Est. liability (fed
+                            {baselineTelemetry.tax_break_even.state_modeled ? '+state' : ''}
+                            {baselineTelemetry.tax_break_even.local_modeled ? '+local' : ''}):
+                          </span>
                           <span>
                             ${Number(baselineTelemetry.tax_break_even.liability_annual).toLocaleString('en-US', {
                               maximumFractionDigits: 0,
                             })}
                           </span>
                         </div>
+                        {baselineTelemetry.tax_break_even.local_modeled && (
+                          <div className="flex justify-between text-[10px] text-zinc-500 pl-1">
+                            <span>Local</span>
+                            <span>
+                              ${Number(baselineTelemetry.tax_break_even.local_liability || 0).toLocaleString('en-US', {
+                                maximumFractionDigits: 0,
+                              })}
+                              {baselineTelemetry.tax_break_even.local_note
+                                ? ` · ${baselineTelemetry.tax_break_even.local_note}`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between text-xs text-zinc-400">
                           <span>Withheld (projected EOY):</span>
                           <span>

@@ -98,6 +98,8 @@ function sanitizeProfile(body: Record<string, unknown>, userId: string) {
     employment_type: body.employment_type ? String(body.employment_type).slice(0, 40) : null,
     housing_status: body.housing_status ? String(body.housing_status).slice(0, 40) : null,
     state_of_residence: body.state_of_residence ? String(body.state_of_residence).slice(0, 8) : null,
+    city: body.city ? String(body.city).slice(0, 80) : null,
+    postal_code: body.postal_code ? String(body.postal_code).replace(/\D/g, '').slice(0, 10) : null,
     health_plan_type: body.health_plan_type ? String(body.health_plan_type).slice(0, 40) : null,
     traditional_ira_balance: num(body.traditional_ira_balance, 0) ?? 0,
     term_life_coverage: num(body.term_life_coverage, 0) ?? 0,

@@ -141,6 +141,8 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
     employment_type: 'W-2',
     housing_status: 'Rent',
     state_of_residence: 'AZ',
+    city: '',
+    postal_code: '',
     health_plan_type: 'Unknown',
     traditional_ira_balance: 0,
     term_life_coverage: 0,
@@ -196,6 +198,8 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
           employment_type: profileData.employment_type || 'W-2',
           housing_status: profileData.housing_status || 'Rent',
           state_of_residence: profileData.state_of_residence || 'AZ',
+          city: profileData.city || '',
+          postal_code: profileData.postal_code || '',
           health_plan_type: profileData.health_plan_type || 'Unknown',
           traditional_ira_balance: Number(profileData.traditional_ira_balance || 0),
           term_life_coverage: Number(profileData.term_life_coverage || 0),
@@ -281,6 +285,8 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
           retirement_ytd_employer: profile.retirement_ytd_employer || 0,
           retirement_ytd_hsa: profile.retirement_ytd_hsa || 0,
           prior_year_federal_tax: profile.prior_year_federal_tax || 0,
+          city: profile.city || null,
+          postal_code: profile.postal_code || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -451,6 +457,31 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
                   <div>
                     <label className="block text-zinc-500 mb-1 text-xs">State</label>
                     <input type="text" maxLength={2} value={profile.state_of_residence} onChange={(e) => setProfile({ ...profile, state_of_residence: e.target.value.toUpperCase() })} className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-zinc-500 mb-1 text-xs">City</label>
+                    <input
+                      type="text"
+                      value={profile.city}
+                      onChange={(e) => setProfile({ ...profile, city: e.target.value })}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      placeholder="Phoenix"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-zinc-500 mb-1 text-xs">ZIP</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={profile.postal_code}
+                      onChange={(e) => setProfile({ ...profile, postal_code: e.target.value })}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded p-2 text-zinc-100 text-xs"
+                      placeholder="85001"
+                    />
                   </div>
                 </div>
 

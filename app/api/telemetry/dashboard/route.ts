@@ -88,6 +88,8 @@ export async function GET() {
       annualBonus: financials.profile?.annual_bonus_target,
       filingStatus: financials.profile?.relationship_status,
       stateOfResidence: financials.profile?.state_of_residence as string | null | undefined,
+      city: financials.profile?.city as string | null | undefined,
+      postalCode: financials.profile?.postal_code as string | null | undefined,
       priorYearFederalTax: financials.profile?.prior_year_federal_tax,
     });
 
@@ -265,8 +267,11 @@ export async function GET() {
           liability_annual: taxBreakEven.liability_annual,
           federal_liability: taxBreakEven.federal_liability,
           state_liability: taxBreakEven.state_liability,
+          local_liability: taxBreakEven.local_liability,
           state_modeled: taxBreakEven.state_modeled,
+          local_modeled: taxBreakEven.local_modeled,
           state_note: taxBreakEven.state_note,
+          local_note: taxBreakEven.local_note,
           taxable_income_est: taxBreakEven.taxable_income_est,
           marginal_bracket_pct: taxBreakEven.marginal_bracket_pct,
           withheld_ytd_est: taxBreakEven.withheld_ytd_est,

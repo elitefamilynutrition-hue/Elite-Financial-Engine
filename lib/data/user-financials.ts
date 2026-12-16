@@ -70,6 +70,8 @@ export interface FinancialProfile {
   traditional_ira_balance?: number | string | null;
   dependents_count?: number | null;
   state_of_residence?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
   [key: string]: unknown;
 }
 

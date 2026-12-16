@@ -81,4 +81,41 @@ describe('computeTaxBreakEven', () => {
     expect(result.on_track).toBe(true);
     expect(result.extra_per_paycheck).toBe(0);
   });
+
+  it('adds NYC local wage tax when ZIP is set', () => {
+    const without = computeTaxBreakEven({
+      stub: {
+        pay_period_start: '2026-03-01',
+        pay_period_end: '2026-03-16',
+        gross_pay: 5_000,
+        net_pay: 3_200,
+        pre_tax_401k: 400,
+        federal_tax_withheld: 600,
+        state_tax_withheld: 200,
+      },
+      filingStatus: 'Single',
+      stateOfResidence: 'NY',
+      asOf: new Date(2026, 5, 1),
+    });
+    const withLocal = computeTaxBreakEven({
+      stub: {
+        pay_period_start: '2026-03-01',
+        pay_period_end: '2026-03-16',
+        gross_pay: 5_000,
+        net_pay: 3_200,
+        pre_tax_401k: 400,
+        federal_tax_withheld: 600,
+        state_tax_withheld: 200,
+      },
+      filingStatus: 'Single',
+      stateOfResidence: 'NY',
+      city: 'New York',
+      postalCode: '10001',
+      asOf: new Date(2026, 5, 1),
+    });
+    expect(withLocal.local_modeled).toBe(true);
+    expect(withLocal.local_liability).toBeGreaterThan(0);
+    expect(withLocal.liability_annual).toBeGreaterThan(without.liability_annual);
+  });
 });
+
