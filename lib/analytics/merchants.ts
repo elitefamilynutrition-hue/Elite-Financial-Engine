@@ -86,17 +86,45 @@ export function isCreepMerchantHint(name?: string | null, merchantName?: string 
 }
 
 /**
+ * Bank UI labels like "To Loan 0400" / "From Loan ****1234" — money moving to/from
+ * a loan liability account, not new living spend.
+ */
+export function isLoanAccountTransfer(name?: string | null, merchantName?: string | null): boolean {
+  const blob = merchantBlob(name, merchantName);
+  if (!blob.trim()) return false;
+
+  if (/\bto\s+loan\b/.test(blob) || /\bfrom\s+loan\b/.test(blob)) return true;
+  if (/\bloan\s+payment\b/.test(blob) && !isSurvivalMerchantHint(name, merchantName)) return true;
+  // "To Loan 0400", "LOAN 0400", "Loan - 1234"
+  if (/\bloan\b/.test(blob) && /\b\d{3,4}\b/.test(blob) && !isSurvivalMerchantHint(name, merchantName)) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Card balance payoff / ACH settlement — not new spend.
  * Purchases on the card keep their own categories; this only catches paying the card.
  */
-export function isCardPayoffTransfer(name?: string | null, merchantName?: string | null): boolean {
+export function isCardPayoffTransfer(
+  name?: string | null,
+  merchantName?: string | null,
+  category?: string | null
+): boolean {
   const blob = merchantBlob(name, merchantName);
   if (!blob.trim()) return false;
 
   if (blob.includes('payment thank you') || blob.includes('autopay')) return true;
   if (blob.includes('credit card payment')) return true;
+  if (/\bepayment\b/.test(blob) || blob.includes('e payment')) return true;
 
   const hasCardBrand = CARD_BRAND_HINTS.some((b) => blob.includes(b));
+  const cat = (category || '').toUpperCase();
+  const loanPfc = cat.includes('LOAN_PAYMENTS');
+
+  // Card brand + any LOAN_PAYMENTS PFC → paying the card, not a purchase.
+  if (hasCardBrand && loanPfc) return true;
+
   if (!hasCardBrand) return false;
 
   // e.g. "AMERICAN EXPRESS ACH PMT M9790"
@@ -106,6 +134,10 @@ export function isCardPayoffTransfer(name?: string | null, merchantName?: string
   }
   // "Payment to Chase" / "Payment to American Express"
   if (blob.includes('payment to') || blob.includes('payment -') || blob.includes('pmt to')) {
+    return true;
+  }
+  // Bare card-brand bill-pay rows: "AMEX", "CHASE CREDIT CRD"
+  if (blob.includes('credit crd') || blob.includes('credit card') || blob.includes('card payment')) {
     return true;
   }
 

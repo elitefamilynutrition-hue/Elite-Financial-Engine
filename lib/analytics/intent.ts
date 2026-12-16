@@ -1,18 +1,19 @@
 /**
  * Single source of truth for how a transaction is bucketed.
  *
- * Precedence: user override → reimbursed/business → card ACH payoff (transfer) →
+ * Precedence: user override → reimbursed/business → card/loan-account moves (transfer) →
  * insurer / survival-merchant hints → creep-merchant hints → Plaid category →
  * stored DB intent → transfer flags → keywords → survival default.
  *
  * Card *purchases* keep survival/creep from PFC/merchant. Paying the card
- * (ACH PMT / autopay) is transfer so we never double-count payoff + charges.
+ * (ACH PMT / autopay) or "To Loan ####" is transfer so we never double-count.
  */
 
 import {
   isCardPayoffTransfer,
   isCreepMerchantHint,
   isInsuranceMerchant,
+  isLoanAccountTransfer,
   isSurvivalMerchantHint,
 } from '@/lib/analytics/merchants';
 import { pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
@@ -79,9 +80,17 @@ const CREEP_PRIMARY = new Set([
   'HOME_IMPROVEMENT',
 ]);
 
+/** CC payoff / mortgage ACH — money movement, not new lifestyle burn. */
 const LOAN_PAYMENT_TRANSFER_DETAILED = new Set([
   'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
   'LOAN_PAYMENTS_MORTGAGE_PAYMENT',
+  'LOAN_PAYMENTS_OTHER_PAYMENT',
+]);
+
+/** Required installment service that still belongs on the emergency floor. */
+const LOAN_PAYMENT_SURVIVAL_DETAILED = new Set([
+  'LOAN_PAYMENTS_CAR_PAYMENT',
+  'LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT',
 ]);
 
 /**
@@ -94,6 +103,7 @@ export const PLAID_TRANSFER_CATEGORIES: readonly string[] = [
   'TRANSFER_IN_ACCOUNT_TRANSFER',
   'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
   'LOAN_PAYMENTS_MORTGAGE_PAYMENT',
+  'LOAN_PAYMENTS_OTHER_PAYMENT',
 ];
 
 /**
@@ -122,9 +132,10 @@ export function inferIntentFromCategory(
 
   if (code.startsWith('LOAN_PAYMENTS')) {
     if (LOAN_PAYMENT_TRANSFER_DETAILED.has(code)) return 'transfer';
-    // Required auto / installment debt service counts as survival for the
-    // emergency floor (must still be paid with no income). Student loans same.
-    return 'survival';
+    // Auto / student installment only — known living-cost debt service.
+    // Generic LOAN_PAYMENTS (and "To Loan ####") stay transfer via name/PFC above.
+    if (LOAN_PAYMENT_SURVIVAL_DETAILED.has(code)) return 'survival';
+    return 'transfer';
   }
 
   if (SURVIVAL_DETAILED.has(code)) return 'survival';
@@ -188,7 +199,8 @@ export function isInternalTransfer(tx: ClassifiableTransaction): boolean {
   if (tx.is_internal_transfer) return true;
   if (asIntent(tx.user_intent_override) === 'transfer') return true;
   if (asIntent(tx.transaction_intent) === 'transfer') return true;
-  if (isCardPayoffTransfer(tx.name, tx.merchant_name)) return true;
+  if (isLoanAccountTransfer(tx.name, tx.merchant_name)) return true;
+  if (isCardPayoffTransfer(tx.name, tx.merchant_name, effectiveCategory(tx))) return true;
   const cat = (effectiveCategory(tx) || '').toUpperCase();
   if (PLAID_TRANSFER_CATEGORIES.some((c) => cat.includes(c))) {
     return true;
@@ -235,12 +247,17 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
     return 'transfer';
   }
 
-  // Paying the credit card ≠ new spend (charges already categorized on the card).
-  if (isCardPayoffTransfer(tx.name, tx.merchant_name)) {
+  const category = effectiveCategory(tx);
+
+  // "To Loan 0400" / similar bank loan-account moves — never pad the floor.
+  if (isLoanAccountTransfer(tx.name, tx.merchant_name)) {
     return 'transfer';
   }
 
-  const category = effectiveCategory(tx);
+  // Paying the credit card ≠ new spend (charges already categorized on the card).
+  if (isCardPayoffTransfer(tx.name, tx.merchant_name, category)) {
+    return 'transfer';
+  }
 
   // Insurers are survival even when Plaid/DB stored creep + GENERAL_SERVICES_INSURANCE.
   if (
@@ -251,6 +268,7 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
   }
 
   // Merchant hints beat bad PFC (Costco merchandise→creep, WHOOP→survival default, etc.).
+  // Survival servicers (Bridgecrest) win even if PFC is generic LOAN_PAYMENTS_OTHER.
   if (isCreepMerchantHint(tx.name, tx.merchant_name)) return 'creep';
   if (isSurvivalMerchantHint(tx.name, tx.merchant_name)) return 'survival';
 

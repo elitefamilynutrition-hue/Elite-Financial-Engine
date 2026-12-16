@@ -139,7 +139,6 @@ export function TelemetryGrid({
 
   return (
     <div className="space-y-6">
-      <IntentAxisLegend />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-1">
           <p className="text-xs font-mono uppercase tracking-wider text-zinc-400">Liquid Capital</p>
@@ -173,6 +172,7 @@ export function TelemetryGrid({
 
       {sortedBuckets.length > 0 && (
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 space-y-5">
+          <IntentAxisLegend />
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">

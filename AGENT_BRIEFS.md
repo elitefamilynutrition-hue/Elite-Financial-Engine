@@ -392,8 +392,9 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | View ledger category reassignment | ☑ | `user_category_override` + burn-drawer bucket select; apply `20261211000000_user_category_override.sql` |
 | Leak scan survival filter | ☑ | Creep/discretionary only — SRP / Bridgecrest / loans off the list |
 | Savings ratio explanation | ☑ | Inline “For you” interpretation on `SavingsRatioCard` |
-| Survival floor shopping/creep | ☑ | PFC + merchant hints before stale intent (Creed→creep; Costco→survival; WHOOP→creep; auto loans→survival; card ACH payoff→transfer) |
+| Survival floor shopping/creep | ☑ | PFC + merchant hints (Creed→creep; Costco→survival; WHOOP→creep; Bridgecrest/CAR→survival; To Loan/CC payoff/OTHER→transfer) |
 | Reset AI categories | ☑ | Settings → Legal → `POST /api/transactions/reclassify` rewrites system intent; keeps manual overrides |
+| Category Burn label definitions | ☑ | Intent + dispute legend on Category Burn + drawer (survival/creep/offense/transfer + one-off/reimbursed/business) |
 | Dashboard education + breakdowns | ☑ | Trajectory / FI/RE / quota / floor / burn explainers; top merchants on Survival Floor + Category Burn |
 | Survival floor netting + pad de-dupe | ☑ | Credit/refund netting; insurance txs suppressed when insurance sinking pad exists; confirm-match UI for uncertain pairs |
 | Axis 2 legend + Burn/Floor CSV export | ☑ | Intent legend on dashboard; Export CSV on Category Burn + Survival Floor |

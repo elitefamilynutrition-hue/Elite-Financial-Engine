@@ -94,6 +94,39 @@ describe('resolveIntent', () => {
     ).toBe('transfer');
   });
 
+  it('treats To Loan account moves as transfer', () => {
+    expect(
+      resolveIntent({
+        amount: 6000,
+        name: 'To Loan 0400',
+        category: 'LOAN_PAYMENTS_OTHER_PAYMENT',
+        transaction_intent: 'survival',
+      })
+    ).toBe('transfer');
+  });
+
+  it('treats generic LOAN_PAYMENTS_OTHER as transfer', () => {
+    expect(
+      resolveIntent({
+        amount: 2500,
+        name: 'Online Banking payment',
+        category: 'LOAN_PAYMENTS_OTHER_PAYMENT',
+        transaction_intent: 'survival',
+      })
+    ).toBe('transfer');
+  });
+
+  it('keeps Bridgecrest survival even under OTHER loan PFC via merchant hint', () => {
+    expect(
+      resolveIntent({
+        amount: 420,
+        name: 'BRIDGECREST',
+        category: 'LOAN_PAYMENTS_OTHER_PAYMENT',
+        transaction_intent: 'transfer',
+      })
+    ).toBe('survival');
+  });
+
   it('honors user_category_override for intent', () => {
     expect(
       resolveIntent({

@@ -9,6 +9,7 @@ import {
   type CategoryBucketId,
 } from '@/lib/analytics/category-buckets';
 import { isInsuranceMerchant } from '@/lib/analytics/merchants';
+import { IntentAxisLegend } from '@/components/Dashboard/IntentAxisLegend';
 import {
   effectiveCategory,
   resolveIntent,
@@ -133,6 +134,10 @@ export function CategoryBurnDrawer({
       {error && (
         <p className="px-4 py-2 text-xs text-rose-400 border-b border-zinc-800">{error}</p>
       )}
+
+      <div className="px-4 pt-3">
+        <IntentAxisLegend compact />
+      </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {rows.length === 0 ? (
