@@ -56,7 +56,7 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 
 1. Set `ADMIN_EMAILS` to your login email and `ENABLE_LAB=true` (local + Vercel).
 2. Reload dashboard → **Lab** link appears → `/lab`.
-3. GOD MODE loads static education copy (no trading).
+3. GOD MODE: apply `20261216000001_god_mode_lab.sql`, set `FINNHUB_API_KEY` + `GEMINI_API_KEY`, Sync Telemetry after investment Link → `/lab/god-mode` shows holdings/radar; Generate brief; grade a forecast. No broker execution; options curriculum only (no paid chain).
 4. MFA: enable TOTP in Supabase Auth, then `/lab/security` enroll + verify.
 5. Optional `ENFORCE_MFA_FOR_LAB=true` → Lab APIs return 403 until AAL2.
 6. Household: apply `20261126000000_households.sql`, then create/join under `/lab/household`.

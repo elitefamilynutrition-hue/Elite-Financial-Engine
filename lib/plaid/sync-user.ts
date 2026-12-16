@@ -3,6 +3,7 @@ import { getServiceSupabase } from '@/lib/supabase-admin';
 import { decryptToken } from '@/lib/crypto';
 import { classifyPlaidTransaction, toCategoryString } from '@/lib/plaid/classify';
 import { syncInvestmentTransactions } from '@/lib/plaid/investments';
+import { syncInvestmentHoldings } from '@/lib/plaid/holdings';
 
 export interface SyncUserResult {
   user_id: string;
@@ -217,6 +218,17 @@ export async function syncUserTransactions(
       } catch (invErr: unknown) {
         const msg = invErr instanceof Error ? invErr.message : 'Investment sync failed';
         console.warn(`[Plaid Sync] Investment upsert failed for item ${item.item_id}:`, msg);
+      }
+
+      try {
+        await syncInvestmentHoldings({
+          accessToken,
+          userId: item.user_id,
+          itemId: item.item_id,
+        });
+      } catch (holdErr: unknown) {
+        const msg = holdErr instanceof Error ? holdErr.message : 'Holdings sync failed';
+        console.warn(`[Plaid Sync] Holdings upsert failed for item ${item.item_id}:`, msg);
       }
 
       await supabase

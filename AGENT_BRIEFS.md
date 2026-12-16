@@ -239,12 +239,11 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 - [x] Sinking funds visible near Survival Floor + audit/chat context
 - [x] Proactive anomaly coach v1 — large/weird charges → one-off / reimbursed / expected; wire to dispute + chat
 - [x] Leak / seasonal wave detection (subscriptions + annual premiums) — Week 4 Day 3 heuristic v1
-- [ ] GOD MODE / market analysis — **DEFERRED** (not this product surface)
+- [x] GOD MODE Lab tutor v1 — holdings + Finnhub + lenses + briefs + forecast grades + options curriculum (no execution / no paid options API)
 
-### DEFERRED — GOD MODE / market analysis (do not build in ECE public product)
-- Live stock/options trading UI, trade execution, or personalized securities advice are **out of scope** for Elite Capital Engine coaching.
-- Education vs advice: any future market tooling must stay educational / operator-lab only, private, compliance-reviewed — never ship as default ECE features or as “advice.”
-- Do not schedule into Week 4 Day briefs until an explicit private/operator-only lab charter exists.
+### GOD MODE — Lab only (not public ECE Command Center)
+- Live broker execution remains out of scope.
+- Tutor + scored forecasts stay behind ENABLE_LAB + ADMIN_EMAILS.
 
 ### Day 1 — Account exclusion (Phase 7.2)
 **Shipped**
@@ -371,7 +370,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 |-------|--------|-------|
 | `/legal` + `/contact` hub | ☑ | Session-exempt; footers prefer hub |
 | Lab gate | ☑ | `lib/auth/admin.ts`, `/api/lab/access`, dashboard Lab link |
-| GOD MODE | ☑ | `/lab/god-mode` static education — not advice, no trading |
+| GOD MODE | ☑ | `/lab/god-mode` live tutor: Plaid holdings, Finnhub, lenses, briefs, forecast grades, options curriculum (no paid chain). Apply `20261216000001_god_mode_lab.sql` |
 | MFA TOTP UI | ☑ | `/lab/security`; `ENFORCE_MFA_FOR_LAB` for Lab APIs |
 | Household | ☑ | Migration + `/api/household` + `/lab/household` UI |
 | RAG tax | ☑ | `content/rag-tax/*` + `/lab/rag-tax` when `ENABLE_RAG_TAX=true` |
@@ -409,6 +408,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Apply `households` migration | ☐ ops | `20261126000000_households.sql` |
 | Apply `user_category_override` migration | ☐ ops | `20261211000000_user_category_override.sql` |
 | Apply `survival_correlation_dismissals` migration | ☐ ops | `20261216000000_survival_correlation_dismissals.sql` — persist match dismissals |
+| Apply `god_mode_lab` migration | ☐ ops | `20261216000001_god_mode_lab.sql` — holdings + briefs + forecasts + policy |
 | Webhook job queue | skipped for now | Revisit only if Plaid webhook/sync timeouts appear |
 | Affiliate live CTA | skipped | Flag exists; need counsel disclosure copy |
 | Counsel-reviewed legal | open | Stubs + `/legal` hub — not a substitute for lawyer review |

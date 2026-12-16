@@ -21,7 +21,10 @@ export default function LabHomePage() {
           <Link href="/lab/god-mode" className="font-semibold text-indigo-400 hover:text-indigo-300">
             GOD MODE
           </Link>
-          <p className="text-zinc-500">Educational market/analysis sandbox — not advice, no trading.</p>
+          <p className="text-zinc-500">
+            Live tutor: holdings + Finnhub + principle lenses + forecast ledger + options classroom.
+            No broker execution.
+          </p>
         </li>
         <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-1">
           <Link
