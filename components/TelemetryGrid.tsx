@@ -178,6 +178,7 @@ export function TelemetryGrid({
               <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-400">
                 Category Burn Distribution (Trailing 30 Days)
               </h3>
+              {/* Bars stay 30d; ledger opens with 30/90/120d + search */}
               <button
                 type="button"
                 onClick={exportBurnCsv}
@@ -187,10 +188,9 @@ export function TelemetryGrid({
               </button>
             </div>
             <p className="text-[11px] text-zinc-500 leading-relaxed">
-              Gross lifestyle spend this month: <span className="text-zinc-300">survival + creep</span>{' '}
-              (transfers / card payments excluded). Gray bars lean survival; rose lean creep. Click a
-              bucket → view ledger to exclude one-offs or recategorize. Large totals are normal if rent
-              and groceries are high — compare creep share, not just the headline.
+              Bars = trailing 30 days survival + creep. Click a bucket → dispute ledger with{' '}
+              <span className="text-zinc-300">30 / 90 / 120 day</span> window and merchant search
+              (for older McDonald&apos;s / Target-style rows). Gray = survival lean; rose = creep.
             </p>
             {(burnSurvivalTotal != null || burnCreepTotal != null) && (
               <div className="flex flex-wrap gap-3 text-[11px] font-mono text-zinc-400">

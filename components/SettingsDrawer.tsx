@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import PaystubDropzone from '@/components/PayStubDropzone';
+import { HouseholdPanel } from '@/components/HouseholdPanel';
 import { createBrowserSupabaseClient } from '@/lib/supabase-browser';
 import { calculateMarginalBracket } from '@/lib/tax/brackets';
 
@@ -14,7 +15,9 @@ interface SettingsDrawerProps {
 
 export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDrawerProps) {
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
-  const [activeTab, setActiveTab] = useState<'architecture' | 'funds' | 'paystub' | 'legal'>('architecture');
+  const [activeTab, setActiveTab] = useState<
+    'architecture' | 'funds' | 'paystub' | 'household' | 'legal'
+  >('architecture');
   const [loading, setLoading] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
@@ -374,28 +377,34 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
           </div>
 
           {/* Dynamic Tabs */}
-          <div className="grid grid-cols-4 gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+          <div className="grid grid-cols-5 gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
             <button
               onClick={() => { setActiveTab('architecture'); setStatusMsg(null); }}
-              className={`py-2 text-xs font-semibold rounded-md transition ${activeTab === 'architecture' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`py-2 text-[10px] sm:text-xs font-semibold rounded-md transition ${activeTab === 'architecture' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
               Architecture
             </button>
             <button
               onClick={() => { setActiveTab('funds'); setStatusMsg(null); }}
-              className={`py-2 text-xs font-semibold rounded-md transition ${activeTab === 'funds' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`py-2 text-[10px] sm:text-xs font-semibold rounded-md transition ${activeTab === 'funds' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
               Landmines
             </button>
             <button
               onClick={() => { setActiveTab('paystub'); setStatusMsg(null); }}
-              className={`py-2 text-xs font-semibold rounded-md transition ${activeTab === 'paystub' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`py-2 text-[10px] sm:text-xs font-semibold rounded-md transition ${activeTab === 'paystub' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
-              Paystub OCR
+              Paystub
+            </button>
+            <button
+              onClick={() => { setActiveTab('household'); setStatusMsg(null); }}
+              className={`py-2 text-[10px] sm:text-xs font-semibold rounded-md transition ${activeTab === 'household' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+            >
+              Household
             </button>
             <button
               onClick={() => { setActiveTab('legal'); setStatusMsg(null); }}
-              className={`py-2 text-xs font-semibold rounded-md transition ${activeTab === 'legal' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`py-2 text-[10px] sm:text-xs font-semibold rounded-md transition ${activeTab === 'legal' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
               Legal
             </button>
@@ -572,6 +581,12 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
                 checkPaystubCompliance();
                 onSaved();
               }} />
+            </div>
+          )}
+
+          {activeTab === 'household' && (
+            <div className="space-y-4 animate-in fade-in duration-300">
+              <HouseholdPanel />
             </div>
           )}
 

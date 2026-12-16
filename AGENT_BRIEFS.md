@@ -405,7 +405,9 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Phase 6.2b Plaid Production webhook URL cutover | ☐ ops | Code supports `PLAID_ENV=production`; dashboard URL is operator-owned |
 | Stripe **live** keys / real charges | deferred (launch-last) | Test-mode done; `sk_live` + live Price/webhook only before public charges |
 | Apply `plaid_webhook_receipts` migration | ☐ ops | SQL authored; run in Supabase |
-| Apply `households` migration | ☐ ops | `20261126000000_households.sql` |
+| Apply `households` migration | ☐ ops | `20261126000000_households.sql` — required for Command Center Household |
+| Longer-window dispute ledger | ☑ | Category Burn drawer 30/90/120d + merchant search; dashboard txs 120d |
+| Household beyond Lab | ☑ | Settings → Household + dashboard HouseholdCard; combined NW for members |
 | Apply `user_category_override` migration | ☐ ops | `20261211000000_user_category_override.sql` |
 | Apply `survival_correlation_dismissals` migration | ☐ ops | `20261216000000_survival_correlation_dismissals.sql` — persist match dismissals |
 | Apply `god_mode_lab` migration | ☐ ops | `20261216000001_god_mode_lab.sql` — holdings + briefs + forecasts + policy |
@@ -418,7 +420,7 @@ P2: Add /privacy and /terms pages (accurate stubs), footer/nav links, and a "Not
 | Topic | Status |
 |-------|--------|
 | Webhook job queue | skipped until timeout evidence |
-| Household UI beyond Lab | optional later for sellable multi-user |
+| Household UI beyond Lab | ☑ Settings + dashboard card; combined NW |
 | Affiliate CTA | counsel copy required |
 ---
 ## Emergency token-save prompts

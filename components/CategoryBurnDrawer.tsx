@@ -58,6 +58,8 @@ interface CategoryBurnDrawerProps {
   onOverrideSaved: () => void;
 }
 
+const WINDOW_OPTIONS = [30, 90, 120] as const;
+
 export function CategoryBurnDrawer({
   bucketId,
   transactions,
@@ -68,31 +70,43 @@ export function CategoryBurnDrawer({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [linkForId, setLinkForId] = useState<string | null>(null);
+  const [windowDays, setWindowDays] = useState<(typeof WINDOW_OPTIONS)[number]>(120);
+  const [merchantQuery, setMerchantQuery] = useState('');
 
-  const thirtyDaysAgo = useMemo(() => {
+  const windowStart = useMemo(() => {
     const d = new Date();
-    d.setDate(d.getDate() - 30);
+    d.setDate(d.getDate() - windowDays);
     return d;
-  }, []);
+  }, [windowDays]);
 
   const rows = useMemo(() => {
+    const q = merchantQuery.trim().toLowerCase();
     return transactions
       .filter((tx) => {
         if (!matchesBurnBucket(tx, bucketId)) return false;
         const amt = Number(tx.amount || 0);
         if (amt <= 0) return false;
         const txDate = new Date(tx.date);
-        return txDate >= thirtyDaysAgo;
+        if (txDate < windowStart) return false;
+        if (q) {
+          const blob = `${tx.name || ''} ${tx.merchant_name || ''}`.toLowerCase();
+          if (!blob.includes(q)) return false;
+        }
+        return true;
       })
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, bucketId, thirtyDaysAgo]);
+  }, [transactions, bucketId, windowStart, merchantQuery]);
 
   const inflowCandidates = useMemo(() => {
     return transactions
-      .filter((tx) => Number(tx.amount) < 0)
+      .filter((tx) => {
+        if (Number(tx.amount) >= 0) return false;
+        const txDate = new Date(tx.date);
+        return txDate >= windowStart;
+      })
       .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 40);
-  }, [transactions]);
+      .slice(0, 60);
+  }, [transactions, windowStart]);
 
   const applyOverride = async (
     txId: string,
@@ -120,13 +134,38 @@ export function CategoryBurnDrawer({
   return (
     <div className="fixed inset-y-0 right-0 w-full max-w-xl bg-zinc-900 border-l border-zinc-800 shadow-2xl z-50 flex flex-col">
       <div className="flex justify-between items-start p-4 border-b border-zinc-800 bg-zinc-950 gap-3">
-        <div>
+        <div className="min-w-0 space-y-2">
           <h3 className="font-bold text-white text-sm">{bucketLabel(bucketId)}</h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Trailing 30 days · {rows.length} transaction{rows.length === 1 ? '' : 's'}
+          <p className="text-xs text-zinc-400">
+            Trailing {windowDays} days · {rows.length} transaction{rows.length === 1 ? '' : 's'}
           </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-md border border-zinc-700 overflow-hidden">
+              {WINDOW_OPTIONS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setWindowDays(d)}
+                  className={`text-[10px] px-2 py-1 font-mono ${
+                    windowDays === d
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {d}d
+                </button>
+              ))}
+            </div>
+            <input
+              type="search"
+              value={merchantQuery}
+              onChange={(e) => setMerchantQuery(e.target.value)}
+              placeholder="Search merchant…"
+              className="bg-zinc-900 border border-zinc-700 rounded-md px-2 py-1 text-[11px] text-zinc-100 w-40 placeholder:text-zinc-600"
+            />
+          </div>
         </div>
-        <button onClick={onClose} className="text-zinc-400 hover:text-white text-xs font-mono">
+        <button onClick={onClose} className="text-zinc-400 hover:text-white text-xs font-mono shrink-0">
           [Close]
         </button>
       </div>
@@ -142,7 +181,8 @@ export function CategoryBurnDrawer({
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {rows.length === 0 ? (
           <p className="text-sm text-zinc-500 text-center py-10">
-            No transactions in this bucket for the last 30 days.
+            No transactions in this bucket for the last {windowDays} days
+            {merchantQuery.trim() ? ` matching “${merchantQuery.trim()}”` : ''}.
           </p>
         ) : (
           rows.map((tx) => {

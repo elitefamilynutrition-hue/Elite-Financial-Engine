@@ -1,17 +1,20 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { requireUser } from '@/lib/auth/require-user';
+import { requireActiveSubscription } from '@/lib/auth/require-entitlement';
 import { ApiError, readJsonBody, toErrorResponse } from '@/lib/http/api-error';
 import { getServiceSupabase } from '@/lib/supabase-admin';
+import { loadHouseholdSummariesForUser } from '@/lib/household/summary';
 
 function newInviteCode(): string {
   return randomBytes(4).toString('hex');
 }
 
-/** List households for the signed-in user. */
+/** List households + combined Balance Sheet summary for the signed-in user. */
 export async function GET() {
   try {
     const user = await requireUser();
+    await requireActiveSubscription(user);
     const supabase = getServiceSupabase();
 
     const { data: memberships, error } = await supabase
@@ -19,11 +22,29 @@ export async function GET() {
       .select('role, joined_at, household_id, households(id, name, invite_code, created_at, created_by)')
       .eq('user_id', user.id);
 
-    if (error) throw error;
+    if (error) {
+      if (/does not exist|schema cache/i.test(error.message || '')) {
+        return NextResponse.json({
+          status: 'SUCCESS',
+          memberships: [],
+          summaries: [],
+          migration_hint: 'Apply 20261126000000_households.sql in Supabase.',
+        });
+      }
+      throw error;
+    }
+
+    let summaries: Awaited<ReturnType<typeof loadHouseholdSummariesForUser>> = [];
+    try {
+      summaries = await loadHouseholdSummariesForUser(user.id);
+    } catch {
+      summaries = [];
+    }
 
     return NextResponse.json({
       status: 'SUCCESS',
       memberships: memberships || [],
+      summaries,
     });
   } catch (error) {
     return toErrorResponse(error, 'household-list');
@@ -37,6 +58,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
+    await requireActiveSubscription(user);
     const body = await readJsonBody<{ name?: string; invite_code?: string }>(request);
     const supabase = getServiceSupabase();
 

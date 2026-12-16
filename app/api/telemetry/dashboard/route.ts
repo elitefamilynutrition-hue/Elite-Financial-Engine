@@ -15,8 +15,9 @@ import {
   summarizeSurvivalContributors,
 } from '@/lib/analytics/spend-breakdown';
 
-const RECENT_TX_DAYS = 90;
-const RECENT_TX_LIMIT = 500;
+/** Align with Category Burn dispute ledger (120d) + leak scan window. */
+const RECENT_TX_DAYS = 120;
+const RECENT_TX_LIMIT = 800;
 
 /**
  * Session-scoped dashboard payload: accounts + recent txs + baseline telemetry.

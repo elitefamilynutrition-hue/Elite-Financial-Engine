@@ -22,6 +22,7 @@ import CashFlowCreepChart from '@/components/Dashboard/CashFlowCreepChart';
 import WealthMatrixChart, { type FireDashboardPayload } from '@/components/Dashboard/WealthMatrixChart';
 import { SavingsRatioCard, type SavingsRatioPayload } from '@/components/Dashboard/SavingsRatioCard';
 import { SubscriptionAuditCard, type SubscriptionLeakRow } from '@/components/Dashboard/SubscriptionAuditCard';
+import { HouseholdCard } from '@/components/Dashboard/HouseholdCard';
 import { MetricExplain, ContributorList } from '@/components/Dashboard/MetricExplain';
 import { downloadCsv, rowsToCsv, stampFilename } from '@/lib/format/csv';
 import { formatCategoryLabel } from '@/lib/format/category-label';
@@ -707,9 +708,10 @@ function DashboardContent() {
               burnTopMerchants={burnTopMerchants}
               onBucketClick={(bucketId) => setBurnBucketId(bucketId)}
             />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
               <SavingsRatioCard data={savingsRatio} />
               <SubscriptionAuditCard leaks={subscriptionLeaks} />
+              <HouseholdCard onOpenSettings={() => setIsSettingsOpen(true)} />
             </div>
             <WealthMatrixChart fire={firePayload} />
             
