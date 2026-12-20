@@ -153,14 +153,23 @@ function DashboardContent() {
 
       if (!cancelled) setUserId(session.user.id);
 
-      const { data, error } = await supabase
-        .from('user_financial_profiles')
-        .select('id, subscription_status')
-        .eq('user_id', session.user.id)
-        .maybeSingle();
+      const [{ data, error }, labRes] = await Promise.all([
+        supabase
+          .from('user_financial_profiles')
+          .select('id, subscription_status')
+          .eq('user_id', session.user.id)
+          .maybeSingle(),
+        fetch('/api/lab/access')
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
 
-      const entitled = isSubscriptionActive(data?.subscription_status);
+      const isAdmin = Boolean(labRes?.is_admin);
+      const entitled = isAdmin || isSubscriptionActive(data?.subscription_status);
       if (!cancelled) {
+        if (labRes) {
+          setLabAllowed(Boolean(labRes.lab_allowed));
+        }
         setHasSubscription(entitled);
         setEntitlementChecked(true);
         if (entitled && (error || !data?.id)) {
