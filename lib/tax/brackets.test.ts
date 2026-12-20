@@ -19,11 +19,14 @@ describe('normalizeFilingStatus', () => {
 });
 
 describe('calculateMarginalBracket', () => {
-  it('exposes the planning table year and falls back gracefully for unknown years', () => {
-    expect(TAX_TABLE_YEAR).toBe(2026);
-    expect(SUPPORTED_TAX_YEARS).toContain(2026);
+  it('exposes the planning table year and supports 2027 rollover', () => {
+    expect(SUPPORTED_TAX_YEARS).toEqual([2026, 2027]);
     expect(getFederalTaxTable(2026).year).toBe(2026);
-    expect(getFederalTaxTable(2099).year).toBe(TAX_TABLE_YEAR);
+    expect(getFederalTaxTable(2027).year).toBe(2027);
+    expect(standardDeductionFor('Single', 2027)).toBe(16_600);
+    expect(standardDeductionFor('Married Filing Jointly', 2027)).toBe(33_200);
+    expect(getFederalTaxTable(2099).year).toBe(2027);
+    expect(SUPPORTED_TAX_YEARS).toContain(TAX_TABLE_YEAR);
   });
 
   it('returns 10% for income under the first single bracket after deduction', () => {

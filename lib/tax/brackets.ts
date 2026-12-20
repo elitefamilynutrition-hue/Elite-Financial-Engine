@@ -74,15 +74,67 @@ const TABLE_2026: FederalTaxTable = {
   },
 };
 
+/**
+ * Tax year 2027 — IRS Rev. Proc. 2026-35 (section 4.01 & 4.15).
+ */
+const TABLE_2027: FederalTaxTable = {
+  year: 2027,
+  source: 'IRS Rev. Proc. 2026-35',
+  standardDeduction: {
+    Single: 16_600,
+    'Married Filing Jointly': 33_200,
+    'Married Filing Separately': 16_600,
+    'Head of Household': 24_925,
+  },
+  brackets: {
+    Single: [
+      { upTo: 12_800, rate: 10 },
+      { upTo: 52_025, rate: 12 },
+      { upTo: 109_125, rate: 22 },
+      { upTo: 208_325, rate: 24 },
+      { upTo: 264_550, rate: 32 },
+      { upTo: 661_375, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+    'Married Filing Jointly': [
+      { upTo: 25_600, rate: 10 },
+      { upTo: 104_050, rate: 12 },
+      { upTo: 218_250, rate: 22 },
+      { upTo: 416_650, rate: 24 },
+      { upTo: 529_100, rate: 32 },
+      { upTo: 793_650, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+    'Married Filing Separately': [
+      { upTo: 12_800, rate: 10 },
+      { upTo: 52_025, rate: 12 },
+      { upTo: 109_125, rate: 22 },
+      { upTo: 208_325, rate: 24 },
+      { upTo: 264_550, rate: 32 },
+      { upTo: 396_825, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+    'Head of Household': [
+      { upTo: 18_250, rate: 10 },
+      { upTo: 69_650, rate: 12 },
+      { upTo: 109_100, rate: 22 },
+      { upTo: 208_300, rate: 24 },
+      { upTo: 264_550, rate: 32 },
+      { upTo: 661_350, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+  },
+};
+
 export const FEDERAL_TAX_TABLES: Record<number, FederalTaxTable> = {
   2026: TABLE_2026,
+  2027: TABLE_2027,
 };
 
 export const SUPPORTED_TAX_YEARS: number[] = Object.keys(FEDERAL_TAX_TABLES)
   .map(Number)
   .sort((a, b) => a - b);
 
-export const TAX_TABLE_YEAR = SUPPORTED_TAX_YEARS[SUPPORTED_TAX_YEARS.length - 1];
 export const TAX_TABLE_NOTE =
   'Federal income tax estimate only. Excludes FICA, state, local, NIIT, AMT, and credits.';
 
@@ -98,6 +150,8 @@ export function getFederalTaxTable(requestedYear?: number): FederalTaxTable {
   if (year < minYear) return FEDERAL_TAX_TABLES[minYear];
   return FEDERAL_TAX_TABLES[maxYear];
 }
+
+export const TAX_TABLE_YEAR = getFederalTaxTable().year;
 
 export function normalizeFilingStatus(raw: string | null | undefined): FilingStatus {
   const status = (raw || 'Single').toLowerCase();

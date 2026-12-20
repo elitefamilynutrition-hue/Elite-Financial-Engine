@@ -18,7 +18,15 @@ describe('employee401kLimit', () => {
   });
 
   it('uses higher catch-up for ages 60–63', () => {
-    expect(employee401kLimit(62)).toBe(24_500 + 11_250);
+    expect(employee401kLimit(62, 2026)).toBe(24_500 + 11_250);
+  });
+
+  it('supports 2027 IRS ceilings via taxYear', () => {
+    expect(employee401kLimit(35, 2027)).toBe(25_500);
+    expect(employee401kLimit(50, 2027)).toBe(25_500 + 8_500);
+    expect(employee401kLimit(62, 2027)).toBe(25_500 + 11_750);
+    expect(hsaLimit('self', 35, 2027)).toBe(4_500);
+    expect(hsaLimit('family', 35, 2027)).toBe(9_000);
   });
 });
 

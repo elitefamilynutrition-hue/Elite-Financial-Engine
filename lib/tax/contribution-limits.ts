@@ -33,15 +33,27 @@ export const LIMITS_2026: ContributionLimitsTable = {
   hsa_catchup_55: 1_000,
 };
 
+export const LIMITS_2027: ContributionLimitsTable = {
+  year: 2027,
+  source: 'IRS Notice 2026-66 / Rev. Proc. 2026-24',
+  employee_401k_deferral: 25_500,
+  employee_401k_catchup_50: 8_500,
+  employee_401k_catchup_60_63: 11_750,
+  ira: 7_500,
+  ira_catchup_50: 1_100,
+  hsa_self: 4_500,
+  hsa_family: 9_000,
+  hsa_catchup_55: 1_000,
+};
+
 export const CONTRIBUTION_LIMITS_BY_YEAR: Record<number, ContributionLimitsTable> = {
   2026: LIMITS_2026,
+  2027: LIMITS_2027,
 };
 
 export const SUPPORTED_LIMIT_YEARS: number[] = Object.keys(CONTRIBUTION_LIMITS_BY_YEAR)
   .map(Number)
   .sort((a, b) => a - b);
-
-export const CONTRIBUTION_LIMITS_YEAR = SUPPORTED_LIMIT_YEARS[SUPPORTED_LIMIT_YEARS.length - 1];
 
 export function getContributionLimitsTable(requestedYear?: number): ContributionLimitsTable {
   const year = requestedYear ?? new Date().getFullYear();
@@ -51,6 +63,8 @@ export function getContributionLimitsTable(requestedYear?: number): Contribution
   if (year < minYear) return CONTRIBUTION_LIMITS_BY_YEAR[minYear];
   return CONTRIBUTION_LIMITS_BY_YEAR[maxYear];
 }
+
+export const CONTRIBUTION_LIMITS_YEAR = getContributionLimitsTable().year;
 
 export type HsaCoverage = 'none' | 'self' | 'family';
 

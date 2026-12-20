@@ -153,9 +153,23 @@ export async function GET() {
       .eq('user_id', user.id)
       .order('due_date', { ascending: true });
 
+    const latestTxDate =
+      recentTx.length > 0 && typeof recentTx[0]?.date === 'string'
+        ? (recentTx[0].date as string)
+        : null;
+
     return NextResponse.json({
       status: 'SUCCESS',
       user_id: user.id,
+      freshness: {
+        computed_at: new Date().toISOString(),
+        latest_transaction_date: latestTxDate,
+        latest_paystub_date: stub?.pay_date ?? null,
+        institution_ytd_as_of:
+          (financials.profile?.retirement_ytd_as_of as string | null | undefined) ?? null,
+        institution_ytd_source:
+          (financials.profile?.retirement_ytd_source as string | null | undefined) ?? null,
+      },
       accounts: financials.accounts,
       recent_transactions: recentTx || [],
       burn: {
