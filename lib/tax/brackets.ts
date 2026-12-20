@@ -1,70 +1,103 @@
 /**
- * Federal marginal bracket estimation — the only copy in the codebase.
+ * Federal income-tax brackets & standard deductions — keyed by tax year so
+ * upcoming tax years (e.g. 2027 released in Oct/Nov) can be added via PR
+ * without altering current-year calculations before Jan 1.
  *
- * Previously this table existed twice (in `DayZeroIntake.tsx` and in
- * `api/telemetry/vision/route.ts`) with different inputs, so the same profile
- * produced two different brackets depending on which path ran.
- *
- * IMPORTANT: these are planning estimates, not tax advice. They ignore FICA,
- * state/local tax, NIIT, credits, and itemized deductions. Re-verify the table
- * against IRS Rev. Proc. for the current tax year before every filing season.
+ * IMPORTANT: planning estimates only, not tax advice. Excludes FICA,
+ * state/local tax, NIIT, AMT, credits, and itemized deductions.
  */
 
-export type FilingStatus = 'Single' | 'Married Filing Jointly' | 'Married Filing Separately' | 'Head of Household';
+export type FilingStatus =
+  | 'Single'
+  | 'Married Filing Jointly'
+  | 'Married Filing Separately'
+  | 'Head of Household';
 
-export const TAX_TABLE_YEAR = 2026;
+export type Bracket = { upTo: number; rate: number };
+
+export interface FederalTaxTable {
+  year: number;
+  source: string;
+  standardDeduction: Record<FilingStatus, number>;
+  brackets: Record<FilingStatus, Bracket[]>;
+}
+
+/**
+ * Tax year 2026 — IRS Rev. Proc. 2025-32 (section 4.01).
+ */
+const TABLE_2026: FederalTaxTable = {
+  year: 2026,
+  source: 'IRS Rev. Proc. 2025-32',
+  standardDeduction: {
+    Single: 16_100,
+    'Married Filing Jointly': 32_200,
+    'Married Filing Separately': 16_100,
+    'Head of Household': 24_150,
+  },
+  brackets: {
+    Single: [
+      { upTo: 12_400, rate: 10 },
+      { upTo: 50_400, rate: 12 },
+      { upTo: 105_700, rate: 22 },
+      { upTo: 201_775, rate: 24 },
+      { upTo: 256_225, rate: 32 },
+      { upTo: 640_600, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+    'Married Filing Jointly': [
+      { upTo: 24_800, rate: 10 },
+      { upTo: 100_800, rate: 12 },
+      { upTo: 211_400, rate: 22 },
+      { upTo: 403_550, rate: 24 },
+      { upTo: 512_450, rate: 32 },
+      { upTo: 768_700, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+    'Married Filing Separately': [
+      { upTo: 12_400, rate: 10 },
+      { upTo: 50_400, rate: 12 },
+      { upTo: 105_700, rate: 22 },
+      { upTo: 201_775, rate: 24 },
+      { upTo: 256_225, rate: 32 },
+      { upTo: 384_350, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+    'Head of Household': [
+      { upTo: 17_700, rate: 10 },
+      { upTo: 67_450, rate: 12 },
+      { upTo: 105_700, rate: 22 },
+      { upTo: 201_750, rate: 24 },
+      { upTo: 256_200, rate: 32 },
+      { upTo: 640_600, rate: 35 },
+      { upTo: Number.POSITIVE_INFINITY, rate: 37 },
+    ],
+  },
+};
+
+export const FEDERAL_TAX_TABLES: Record<number, FederalTaxTable> = {
+  2026: TABLE_2026,
+};
+
+export const SUPPORTED_TAX_YEARS: number[] = Object.keys(FEDERAL_TAX_TABLES)
+  .map(Number)
+  .sort((a, b) => a - b);
+
+export const TAX_TABLE_YEAR = SUPPORTED_TAX_YEARS[SUPPORTED_TAX_YEARS.length - 1];
 export const TAX_TABLE_NOTE =
   'Federal income tax estimate only. Excludes FICA, state, local, NIIT, AMT, and credits.';
 
-type Bracket = { upTo: number; rate: number };
-
-/** Taxable-income upper bounds for each marginal rate (2026). */
-const SINGLE: Bracket[] = [
-  { upTo: 12_400, rate: 10 },
-  { upTo: 50_400, rate: 12 },
-  { upTo: 105_700, rate: 22 },
-  { upTo: 201_775, rate: 24 },
-  { upTo: 256_225, rate: 32 },
-  { upTo: 640_600, rate: 35 },
-  { upTo: Number.POSITIVE_INFINITY, rate: 37 },
-];
-
-const MARRIED_JOINT: Bracket[] = [
-  { upTo: 24_800, rate: 10 },
-  { upTo: 100_800, rate: 12 },
-  { upTo: 211_400, rate: 22 },
-  { upTo: 403_550, rate: 24 },
-  { upTo: 512_450, rate: 32 },
-  { upTo: 768_700, rate: 35 },
-  { upTo: Number.POSITIVE_INFINITY, rate: 37 },
-];
-
-const MARRIED_SEPARATE: Bracket[] = [
-  { upTo: 12_400, rate: 10 },
-  { upTo: 50_400, rate: 12 },
-  { upTo: 105_700, rate: 22 },
-  { upTo: 201_775, rate: 24 },
-  { upTo: 256_225, rate: 32 },
-  { upTo: 384_350, rate: 35 },
-  { upTo: Number.POSITIVE_INFINITY, rate: 37 },
-];
-
-const HEAD_OF_HOUSEHOLD: Bracket[] = [
-  { upTo: 17_700, rate: 10 },
-  { upTo: 67_450, rate: 12 },
-  { upTo: 105_700, rate: 22 },
-  { upTo: 201_750, rate: 24 },
-  { upTo: 256_200, rate: 32 },
-  { upTo: 640_600, rate: 35 },
-  { upTo: Number.POSITIVE_INFINITY, rate: 37 },
-];
-
-const STANDARD_DEDUCTION: Record<FilingStatus, number> = {
-  Single: 16_100,
-  'Married Filing Jointly': 32_200,
-  'Married Filing Separately': 16_100,
-  'Head of Household': 24_150,
-};
+/**
+ * Resolve the table for `requestedYear` (defaults to current calendar year).
+ * Falls back to the closest supported year when `requestedYear` is out of range.
+ */
+export function getFederalTaxTable(requestedYear?: number): FederalTaxTable {
+  const year = requestedYear ?? new Date().getFullYear();
+  if (FEDERAL_TAX_TABLES[year]) return FEDERAL_TAX_TABLES[year];
+  const minYear = SUPPORTED_TAX_YEARS[0];
+  const maxYear = SUPPORTED_TAX_YEARS[SUPPORTED_TAX_YEARS.length - 1];
+  if (year < minYear) return FEDERAL_TAX_TABLES[minYear];
+  return FEDERAL_TAX_TABLES[maxYear];
+}
 
 export function normalizeFilingStatus(raw: string | null | undefined): FilingStatus {
   const status = (raw || 'Single').toLowerCase();
@@ -74,21 +107,8 @@ export function normalizeFilingStatus(raw: string | null | undefined): FilingSta
   return 'Single';
 }
 
-function bracketsFor(status: FilingStatus): Bracket[] {
-  switch (status) {
-    case 'Married Filing Jointly':
-      return MARRIED_JOINT;
-    case 'Married Filing Separately':
-      return MARRIED_SEPARATE;
-    case 'Head of Household':
-      return HEAD_OF_HOUSEHOLD;
-    default:
-      return SINGLE;
-  }
-}
-
-export function standardDeductionFor(status: FilingStatus): number {
-  return STANDARD_DEDUCTION[status];
+export function standardDeductionFor(status: FilingStatus, taxYear?: number): number {
+  return getFederalTaxTable(taxYear).standardDeduction[status];
 }
 
 export function estimateTaxableIncome({
@@ -96,11 +116,13 @@ export function estimateTaxableIncome({
   annualBonus = 0,
   annualPreTaxDeductions = 0,
   filingStatus,
+  taxYear,
 }: {
   annualGross: number;
   annualBonus?: number;
   annualPreTaxDeductions?: number;
   filingStatus: string | null | undefined;
+  taxYear?: number;
 }): number {
   const status = normalizeFilingStatus(filingStatus);
   return Math.max(
@@ -108,7 +130,7 @@ export function estimateTaxableIncome({
     toNumber(annualGross) +
       toNumber(annualBonus) -
       toNumber(annualPreTaxDeductions) -
-      standardDeductionFor(status)
+      standardDeductionFor(status, taxYear)
   );
 }
 
@@ -121,21 +143,25 @@ export function calculateMarginalBracket({
   annualBonus = 0,
   annualPreTaxDeductions = 0,
   filingStatus,
+  taxYear,
 }: {
   annualGross: number;
   annualBonus?: number;
   annualPreTaxDeductions?: number;
   filingStatus: string | null | undefined;
+  taxYear?: number;
 }): number {
   const taxableIncome = estimateTaxableIncome({
     annualGross,
     annualBonus,
     annualPreTaxDeductions,
     filingStatus,
+    taxYear,
   });
   const status = normalizeFilingStatus(filingStatus);
+  const brackets = getFederalTaxTable(taxYear).brackets[status];
 
-  for (const bracket of bracketsFor(status)) {
+  for (const bracket of brackets) {
     if (taxableIncome <= bracket.upTo) return bracket.rate;
   }
 
@@ -145,12 +171,13 @@ export function calculateMarginalBracket({
 /** Progressive federal income tax liability on taxable income (not AGI). */
 export function estimateFederalIncomeTax(
   taxableIncome: number,
-  filingStatus: string | null | undefined
+  filingStatus: string | null | undefined,
+  taxYear?: number
 ): number {
   const income = Math.max(0, toNumber(taxableIncome));
   if (income <= 0) return 0;
 
-  const brackets = bracketsFor(normalizeFilingStatus(filingStatus));
+  const brackets = getFederalTaxTable(taxYear).brackets[normalizeFilingStatus(filingStatus)];
   let tax = 0;
   let prev = 0;
 

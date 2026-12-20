@@ -4,11 +4,11 @@
  */
 
 import {
-  TAX_TABLE_YEAR,
   TAX_TABLE_NOTE,
   calculateMarginalBracket,
   estimateFederalIncomeTax,
   estimateTaxableIncome,
+  getFederalTaxTable,
   normalizeFilingStatus,
 } from '@/lib/tax/brackets';
 import { estimateStateIncomeTax } from '@/lib/tax/state-tax';
@@ -79,6 +79,7 @@ function dayOfYear(d: Date): number {
 
 export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResult {
   const asOf = input.asOf ?? new Date();
+  const taxYear = getFederalTaxTable(asOf.getFullYear()).year;
   const stub = input.stub;
   const periods = stub ? inferPeriodsPerYear(stub) : 24;
 
@@ -96,6 +97,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
     annualBonus: bonus,
     annualPreTaxDeductions: preTaxAnnual,
     filingStatus: input.filingStatus,
+    taxYear,
   });
 
   const marginal = calculateMarginalBracket({
@@ -103,9 +105,10 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
     annualBonus: bonus,
     annualPreTaxDeductions: preTaxAnnual,
     filingStatus: input.filingStatus,
+    taxYear,
   });
 
-  const federal = estimateFederalIncomeTax(taxable, input.filingStatus);
+  const federal = estimateFederalIncomeTax(taxable, input.filingStatus, taxYear);
   const stateEst = estimateStateIncomeTax(input.stateOfResidence, taxable);
   const stateTax = stateEst.modeled ? stateEst.tax : 0;
 
@@ -163,7 +166,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
       'Upload a paystub so we can project federal (+ state/local when modeled) liability against paycheck withholding.';
   } else if (onTrack) {
     headline = 'Projected withholding covers estimated liability';
-    body = `Est. ${TAX_TABLE_YEAR} liability ~$${Math.round(liability).toLocaleString('en-US')} vs ~$${Math.round(withheldEoy).toLocaleString('en-US')} withheld by year-end at current paycheck rates.${
+    body = `Est. ${taxYear} liability ~$${Math.round(liability).toLocaleString('en-US')} vs ~$${Math.round(withheldEoy).toLocaleString('en-US')} withheld by year-end at current paycheck rates.${
       stateEst.modeled ? '' : ` ${stateEst.reason}.`
     }${localEst.modeled ? ` Local: ${localEst.locality}.` : ` ${localEst.reason}.`} Still verify before filing — credits and FICA are excluded.`;
   } else {
@@ -180,7 +183,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
   }
 
   return {
-    tax_year: TAX_TABLE_YEAR,
+    tax_year: taxYear,
     note: `${TAX_TABLE_NOTE} Local tax uses a curated city/ZIP table when available.`,
     gross_annual: round2(grossAnnual),
     pre_tax_shelters_annual: round2(preTaxAnnual),

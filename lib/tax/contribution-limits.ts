@@ -1,23 +1,56 @@
 /**
- * IRS retirement / HSA contribution ceilings for Wealth Quota coaching.
- * Employer match does NOT count against the employee elective deferral (402(g)).
+ * IRS retirement / HSA contribution ceilings for Wealth Quota coaching —
+ * keyed by tax year so future-year COLA releases can be added without
+ * overwriting current-year caps before Jan 1.
  *
- * Source year: 2026 (IRS Notice 2025-67 / Rev. Proc. 2025-19).
+ * Employer match does NOT count against the employee elective deferral (402(g)).
  */
 
-export const CONTRIBUTION_LIMITS_YEAR = 2026;
+export interface ContributionLimitsTable {
+  year: number;
+  source: string;
+  employee_401k_deferral: number;
+  employee_401k_catchup_50: number;
+  /** SECURE 2.0 higher catch-up for ages 60–63 in the calendar year. */
+  employee_401k_catchup_60_63: number;
+  ira: number;
+  ira_catchup_50: number;
+  hsa_self: number;
+  hsa_family: number;
+  hsa_catchup_55: number;
+}
 
-export const LIMITS_2026 = {
+export const LIMITS_2026: ContributionLimitsTable = {
+  year: 2026,
+  source: 'IRS Notice 2025-67 / Rev. Proc. 2025-19',
   employee_401k_deferral: 24_500,
   employee_401k_catchup_50: 8_000,
-  /** SECURE 2.0 higher catch-up for ages 60–63 in the calendar year. */
   employee_401k_catchup_60_63: 11_250,
   ira: 7_500,
   ira_catchup_50: 1_100,
   hsa_self: 4_400,
   hsa_family: 8_750,
   hsa_catchup_55: 1_000,
-} as const;
+};
+
+export const CONTRIBUTION_LIMITS_BY_YEAR: Record<number, ContributionLimitsTable> = {
+  2026: LIMITS_2026,
+};
+
+export const SUPPORTED_LIMIT_YEARS: number[] = Object.keys(CONTRIBUTION_LIMITS_BY_YEAR)
+  .map(Number)
+  .sort((a, b) => a - b);
+
+export const CONTRIBUTION_LIMITS_YEAR = SUPPORTED_LIMIT_YEARS[SUPPORTED_LIMIT_YEARS.length - 1];
+
+export function getContributionLimitsTable(requestedYear?: number): ContributionLimitsTable {
+  const year = requestedYear ?? new Date().getFullYear();
+  if (CONTRIBUTION_LIMITS_BY_YEAR[year]) return CONTRIBUTION_LIMITS_BY_YEAR[year];
+  const minYear = SUPPORTED_LIMIT_YEARS[0];
+  const maxYear = SUPPORTED_LIMIT_YEARS[SUPPORTED_LIMIT_YEARS.length - 1];
+  if (year < minYear) return CONTRIBUTION_LIMITS_BY_YEAR[minYear];
+  return CONTRIBUTION_LIMITS_BY_YEAR[maxYear];
+}
 
 export type HsaCoverage = 'none' | 'self' | 'family';
 
@@ -34,6 +67,7 @@ export interface ContributionLimitsInput {
   dependentsCount?: number | null;
   asOf?: Date;
   periodsPerYear?: number;
+  taxYear?: number;
 }
 
 export interface VehicleRoom {
@@ -75,30 +109,37 @@ export function resolveHsaCoverage(
 }
 
 /** Employee elective deferral ceiling including age-based catch-up (402(g) + 414(v)). */
-export function employee401kLimit(age: number | null | undefined): number {
+export function employee401kLimit(
+  age: number | null | undefined,
+  taxYear?: number
+): number {
+  const table = getContributionLimitsTable(taxYear);
   const a = num(age);
-  let limit = LIMITS_2026.employee_401k_deferral;
+  let limit = table.employee_401k_deferral;
   if (a >= 60 && a <= 63) {
-    limit += LIMITS_2026.employee_401k_catchup_60_63;
+    limit += table.employee_401k_catchup_60_63;
   } else if (a >= 50) {
-    limit += LIMITS_2026.employee_401k_catchup_50;
+    limit += table.employee_401k_catchup_50;
   }
   return limit;
 }
 
 export function hsaLimit(
   coverage: HsaCoverage,
-  age: number | null | undefined
+  age: number | null | undefined,
+  taxYear?: number
 ): number {
   if (coverage === 'none') return 0;
-  let limit = coverage === 'family' ? LIMITS_2026.hsa_family : LIMITS_2026.hsa_self;
-  if (num(age) >= 55) limit += LIMITS_2026.hsa_catchup_55;
+  const table = getContributionLimitsTable(taxYear);
+  let limit = coverage === 'family' ? table.hsa_family : table.hsa_self;
+  if (num(age) >= 55) limit += table.hsa_catchup_55;
   return limit;
 }
 
-export function iraLimit(age: number | null | undefined): number {
-  let limit = LIMITS_2026.ira;
-  if (num(age) >= 50) limit += LIMITS_2026.ira_catchup_50;
+export function iraLimit(age: number | null | undefined, taxYear?: number): number {
+  const table = getContributionLimitsTable(taxYear);
+  let limit = table.ira;
+  if (num(age) >= 50) limit += table.ira_catchup_50;
   return limit;
 }
 
@@ -119,7 +160,6 @@ function projectMaxDate(
   const daysPerPeriod = 365 / periodsPerYear;
   const fill = new Date(asOf.getTime());
   fill.setDate(fill.getDate() + Math.round(periodsUntil * daysPerPeriod));
-  // Cap to Dec 31 of tax year if projection spills past year-end
   const yearEnd = new Date(asOf.getFullYear(), 11, 31);
   const capped = fill > yearEnd ? yearEnd : fill;
   return {
@@ -151,22 +191,23 @@ function vehicleRoom(
  */
 export function computeContributionRoom(input: ContributionLimitsInput): ContributionRoomResult {
   const asOf = input.asOf ?? new Date();
+  const table = getContributionLimitsTable(input.taxYear ?? asOf.getFullYear());
   const periods = Math.max(1, num(input.periodsPerYear) || 24);
   const coverage = resolveHsaCoverage(input.healthPlanType, input.dependentsCount);
   const hsaEligible = coverage !== 'none';
 
-  const employeeLimit = employee401kLimit(input.age);
+  const employeeLimit = employee401kLimit(input.age, table.year);
   const employeeYtd = num(input.ytdEmployeeDeferrals);
   const periodEmployee = num(input.periodEmployeeDeferral);
 
-  const hsaCeiling = hsaLimit(coverage, input.age);
+  const hsaCeiling = hsaLimit(coverage, input.age, table.year);
   const hsaYtd = num(input.ytdHsa);
   const periodHsa = num(input.periodHsa);
 
-  const iraCeiling = iraLimit(input.age);
+  const iraCeiling = iraLimit(input.age, table.year);
 
   return {
-    tax_year: CONTRIBUTION_LIMITS_YEAR,
+    tax_year: table.year,
     employee_401k: vehicleRoom(employeeLimit, employeeYtd, periodEmployee, asOf, periods),
     hsa: hsaEligible
       ? vehicleRoom(hsaCeiling, hsaYtd, periodHsa, asOf, periods)

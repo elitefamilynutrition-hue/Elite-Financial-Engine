@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateMarginalBracket,
+  getFederalTaxTable,
   normalizeFilingStatus,
   standardDeductionFor,
+  SUPPORTED_TAX_YEARS,
   TAX_TABLE_YEAR,
 } from '@/lib/tax/brackets';
 
@@ -17,8 +19,11 @@ describe('normalizeFilingStatus', () => {
 });
 
 describe('calculateMarginalBracket', () => {
-  it('exposes the planning table year', () => {
+  it('exposes the planning table year and falls back gracefully for unknown years', () => {
     expect(TAX_TABLE_YEAR).toBe(2026);
+    expect(SUPPORTED_TAX_YEARS).toContain(2026);
+    expect(getFederalTaxTable(2026).year).toBe(2026);
+    expect(getFederalTaxTable(2099).year).toBe(TAX_TABLE_YEAR);
   });
 
   it('returns 10% for income under the first single bracket after deduction', () => {
