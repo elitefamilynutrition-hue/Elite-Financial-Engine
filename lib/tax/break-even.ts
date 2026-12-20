@@ -9,6 +9,7 @@ import {
   calculateMarginalBracket,
   estimateFederalIncomeTax,
   estimateTaxableIncome,
+  normalizeFilingStatus,
 } from '@/lib/tax/brackets';
 import { estimateStateIncomeTax } from '@/lib/tax/state-tax';
 import { estimateLocalIncomeTax } from '@/lib/tax/local-tax';
@@ -24,6 +25,8 @@ export interface TaxBreakEvenInput {
   postalCode?: string | null;
   /** Prior-year total federal income tax (Form 1040) for safe-harbor coaching. */
   priorYearFederalTax?: number | string | null;
+  /** Prior-year AGI (Form 1040 line 11) for IRS 100%/110% safe-harbor rule. */
+  priorYearAgi?: number | string | null;
   asOf?: Date;
 }
 
@@ -47,6 +50,7 @@ export interface TaxBreakEvenResult {
   periods_remaining_est: number;
   withheld_federal_per_period: number;
   withheld_state_per_period: number;
+  withheld_local_per_period: number;
   withheld_ytd_est: number;
   withheld_projected_eoy: number;
   gap_to_break_even: number;
@@ -112,6 +116,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
     city: input.city,
     postalCode: input.postalCode,
     wageProxy,
+    filingStatus: input.filingStatus,
   });
   const localTax = localEst.modeled ? localEst.tax : 0;
 
@@ -119,23 +124,29 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
 
   const fedPer = num(stub?.federal_tax_withheld);
   const statePer = num(stub?.state_tax_withheld);
+  const localPer = num(stub?.local_tax_withheld);
 
   const yearFrac = Math.min(1, Math.max(0.02, dayOfYear(asOf) / 365));
   const periodsElapsed = Math.max(1, Math.round(periods * yearFrac));
   const periodsRemaining = Math.max(0, periods - periodsElapsed);
 
-  // Stub "state" line often bundles local — we cannot split it without a dedicated field.
-  const withheldYtd = round2((fedPer + statePer) * periodsElapsed);
-  const withheldEoy = round2((fedPer + statePer) * periods);
+  const perPeriodTotal = fedPer + statePer + localPer;
+  const withheldYtd = round2(perPeriodTotal * periodsElapsed);
+  const withheldEoy = round2(perPeriodTotal * periods);
   const gap = round2(liability - withheldEoy);
   const extraPer =
     periodsRemaining > 0 && gap > 0 ? round2(gap / periodsRemaining) : 0;
 
   const prior = num(input.priorYearFederalTax);
-  const use110 = prior >= 22_500;
+  const priorAgi = num(input.priorYearAgi);
+  const filingNorm = normalizeFilingStatus(input.filingStatus);
+  const agiThreshold = filingNorm === 'Married Filing Separately' ? 75_000 : 150_000;
+  // IRS safe harbor: 110% of prior-year federal tax if prior-year AGI > $150k ($75k MFS), else 100%.
+  const use110 = priorAgi > agiThreshold;
   const safeHarbor = prior > 0 ? round2(prior * (use110 ? 1.1 : 1.0)) : null;
+  const fedWithheldEoy = round2(fedPer * periods);
   const safeHarborMet =
-    safeHarbor == null ? null : withheldEoy >= safeHarbor;
+    safeHarbor == null ? null : fedWithheldEoy >= safeHarbor;
 
   const onTrack = gap <= 0;
 
@@ -190,6 +201,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
     periods_remaining_est: periodsRemaining,
     withheld_federal_per_period: round2(fedPer),
     withheld_state_per_period: round2(statePer),
+    withheld_local_per_period: round2(localPer),
     withheld_ytd_est: withheldYtd,
     withheld_projected_eoy: withheldEoy,
     gap_to_break_even: gap,

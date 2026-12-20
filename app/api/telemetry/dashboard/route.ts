@@ -91,6 +91,7 @@ export async function GET() {
       city: financials.profile?.city as string | null | undefined,
       postalCode: financials.profile?.postal_code as string | null | undefined,
       priorYearFederalTax: financials.profile?.prior_year_federal_tax,
+      priorYearAgi: financials.profile?.prior_year_agi,
     });
 
     // Persisted "not related" answers — table may be missing until migration applied.

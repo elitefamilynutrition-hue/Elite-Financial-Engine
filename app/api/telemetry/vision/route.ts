@@ -49,6 +49,7 @@ You are a forensic payroll extraction engine. Analyze this paystub document and 
 - gross_pay (number)
 - federal_tax_withheld (number)
 - state_tax_withheld (number)
+- local_tax_withheld (number) — city/local income tax withheld for THIS pay period only (0 if none)
 - fica_medicare_tax (number)
 - pre_tax_401k (number) — employee traditional/pre-tax 401(k) for THIS pay period only
 - post_tax_roth_401k (number) — employee Roth 401(k) for THIS pay period only
@@ -137,6 +138,7 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
       gross_pay: gross,
       federal_tax_withheld: Number(parsedData.federal_tax_withheld || 0),
       state_tax_withheld: Number(parsedData.state_tax_withheld || 0),
+      local_tax_withheld: Number(parsedData.local_tax_withheld || 0),
       fica_medicare_tax: Number(parsedData.fica_medicare_tax || 0),
       pre_tax_401k: preTax401k,
       post_tax_roth_401k: roth401k,

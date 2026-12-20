@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { estimateLocalIncomeTax } from '@/lib/tax/local-tax';
 
 describe('estimateLocalIncomeTax', () => {
-  it('matches NYC by ZIP prefix', () => {
+  it('matches NYC by ZIP prefix with progressive brackets', () => {
     const r = estimateLocalIncomeTax({
       stateOfResidence: 'NY',
       postalCode: '10001',
       wageProxy: 100_000,
+      filingStatus: 'Single',
     });
     expect(r.modeled).toBe(true);
     if (r.modeled) {
       expect(r.locality).toBe('New York City');
-      expect(r.tax).toBeCloseTo(100_000 * 0.03876, 0);
-      expect(r.method).toBe('zip_prefix');
+      // 12000*0.03078 + 13000*0.03762 + 25000*0.03819 + 50000*0.03876 = 3751.17
+      expect(r.tax).toBeCloseTo(3_751.17, 1);
+      expect(r.method).toBe('zip_prefix_progressive');
     }
   });
 

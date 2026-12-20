@@ -52,6 +52,7 @@ export async function POST(request: Request) {
         'retirement_ytd_as_of',
         'retirement_ytd_source',
         'prior_year_federal_tax',
+        'prior_year_agi',
         'city',
         'postal_code',
       ] as const;

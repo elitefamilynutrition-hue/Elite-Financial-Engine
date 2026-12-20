@@ -53,7 +53,7 @@ const HEAD_OF_HOUSEHOLD: Bracket[] = [
   { upTo: 17_700, rate: 10 },
   { upTo: 67_450, rate: 12 },
   { upTo: 105_700, rate: 22 },
-  { upTo: 201_775, rate: 24 },
+  { upTo: 201_750, rate: 24 },
   { upTo: 256_200, rate: 32 },
   { upTo: 640_600, rate: 35 },
   { upTo: Number.POSITIVE_INFINITY, rate: 37 },

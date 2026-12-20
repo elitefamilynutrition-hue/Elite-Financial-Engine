@@ -248,20 +248,68 @@ function findByCity(city: string, state: string | null): LocalityRule | null {
   return candidates[0] ?? null;
 }
 
+import { normalizeFilingStatus, type FilingStatus } from '@/lib/tax/brackets';
+
+type NycBracket = { upTo: number; rate: number };
+
+/** NYC resident progressive brackets (2025/2026 NY IT-2105-I). */
+const NYC_BRACKETS: Record<FilingStatus, NycBracket[]> = {
+  Single: [
+    { upTo: 12_000, rate: 0.03078 },
+    { upTo: 25_000, rate: 0.03762 },
+    { upTo: 50_000, rate: 0.03819 },
+    { upTo: Number.POSITIVE_INFINITY, rate: 0.03876 },
+  ],
+  'Married Filing Separately': [
+    { upTo: 12_000, rate: 0.03078 },
+    { upTo: 25_000, rate: 0.03762 },
+    { upTo: 50_000, rate: 0.03819 },
+    { upTo: Number.POSITIVE_INFINITY, rate: 0.03876 },
+  ],
+  'Married Filing Jointly': [
+    { upTo: 21_600, rate: 0.03078 },
+    { upTo: 45_000, rate: 0.03762 },
+    { upTo: 90_000, rate: 0.03819 },
+    { upTo: Number.POSITIVE_INFINITY, rate: 0.03876 },
+  ],
+  'Head of Household': [
+    { upTo: 14_400, rate: 0.03078 },
+    { upTo: 30_000, rate: 0.03762 },
+    { upTo: 60_000, rate: 0.03819 },
+    { upTo: Number.POSITIVE_INFINITY, rate: 0.03876 },
+  ],
+};
+
+function progressiveNycTax(income: number, filingStatus: string | null | undefined): number {
+  const brackets = NYC_BRACKETS[normalizeFilingStatus(filingStatus)];
+  let tax = 0;
+  let prev = 0;
+  for (const b of brackets) {
+    const slice = Math.min(income, b.upTo) - prev;
+    if (slice <= 0) break;
+    tax += slice * b.rate;
+    prev = b.upTo;
+    if (income <= b.upTo) break;
+  }
+  return round2(tax);
+}
+
 /**
  * Estimate resident local wage tax on a taxable-income / wage proxy.
- * Uses flat curated rates (NYC progressive collapsed to a planning flat).
+ * Uses progressive brackets for NYC and curated flat rates for other localities.
  */
 export function estimateLocalIncomeTax({
   stateOfResidence,
   city,
   postalCode,
   wageProxy,
+  filingStatus,
 }: {
   stateOfResidence?: string | null;
   city?: string | null;
   postalCode?: string | null;
   wageProxy: number;
+  filingStatus?: string | null;
 }): LocalTaxResult {
   const state = normalizeState(stateOfResidence);
   const zip = normalizeZip(postalCode);
@@ -290,13 +338,19 @@ export function estimateLocalIncomeTax({
     };
   }
 
-  const tax = round2(income * rule.flatRate);
+  const isNyc = rule.id === 'nyc';
+  const tax = isNyc ? progressiveNycTax(income, filingStatus) : round2(income * rule.flatRate);
+  const effectiveRatePct =
+    isNyc && income > 0 ? round2((tax / income) * 100) : round2(rule.flatRate * 100);
+  const matchMethod =
+    zip && rule.zipPrefixes.includes(zip.slice(0, 3)) ? 'zip_prefix' : 'city_alias';
+
   return {
     modeled: true,
     locality: rule.label,
     tax,
-    rate_pct: round2(rule.flatRate * 100),
-    method: zip && rule.zipPrefixes.includes(zip.slice(0, 3)) ? 'zip_prefix' : 'city_alias',
+    rate_pct: effectiveRatePct,
+    method: isNyc ? `${matchMethod}_progressive` : matchMethod,
   };
 }
 

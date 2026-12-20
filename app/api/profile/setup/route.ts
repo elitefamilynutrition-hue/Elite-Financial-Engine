@@ -124,6 +124,7 @@ function sanitizeProfile(body: Record<string, unknown>, userId: string) {
       ? String(body.retirement_ytd_source).slice(0, 80)
       : null,
     prior_year_federal_tax: num(body.prior_year_federal_tax, null),
+    prior_year_agi: num(body.prior_year_agi, null),
     updated_at: new Date().toISOString(),
   };
 }

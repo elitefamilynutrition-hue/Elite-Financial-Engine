@@ -82,7 +82,7 @@ describe('computeTaxBreakEven', () => {
     expect(result.extra_per_paycheck).toBe(0);
   });
 
-  it('adds NYC local wage tax when ZIP is set', () => {
+  it('adds NYC local wage tax and credits local_tax_withheld', () => {
     const without = computeTaxBreakEven({
       stub: {
         pay_period_start: '2026-03-01',
@@ -106,6 +106,7 @@ describe('computeTaxBreakEven', () => {
         pre_tax_401k: 400,
         federal_tax_withheld: 600,
         state_tax_withheld: 200,
+        local_tax_withheld: 150,
       },
       filingStatus: 'Single',
       stateOfResidence: 'NY',
@@ -116,6 +117,42 @@ describe('computeTaxBreakEven', () => {
     expect(withLocal.local_modeled).toBe(true);
     expect(withLocal.local_liability).toBeGreaterThan(0);
     expect(withLocal.liability_annual).toBeGreaterThan(without.liability_annual);
+    expect(withLocal.withheld_local_per_period).toBe(150);
+    expect(withLocal.withheld_projected_eoy).toBe(24 * (600 + 200 + 150));
+  });
+
+  it('applies 110% safe-harbor rule when prior-year AGI exceeds $150k ($75k MFS)', () => {
+    const highAgi = computeTaxBreakEven({
+      stub: {
+        pay_period_start: '2026-03-01',
+        pay_period_end: '2026-03-16',
+        gross_pay: 8_000,
+        net_pay: 5_000,
+        federal_tax_withheld: 1_000,
+      },
+      filingStatus: 'Single',
+      stateOfResidence: 'TX',
+      priorYearFederalTax: 20_000,
+      priorYearAgi: 180_000,
+      asOf: new Date(2026, 5, 1),
+    });
+    expect(highAgi.safe_harbor_target).toBe(22_000);
+
+    const mfsHigh = computeTaxBreakEven({
+      stub: {
+        pay_period_start: '2026-03-01',
+        pay_period_end: '2026-03-16',
+        gross_pay: 4_000,
+        net_pay: 2_800,
+        federal_tax_withheld: 500,
+      },
+      filingStatus: 'Married Filing Separately',
+      stateOfResidence: 'TX',
+      priorYearFederalTax: 10_000,
+      priorYearAgi: 80_000,
+      asOf: new Date(2026, 5, 1),
+    });
+    expect(mfsHigh.safe_harbor_target).toBe(11_000);
   });
 });
 

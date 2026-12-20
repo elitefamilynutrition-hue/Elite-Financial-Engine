@@ -65,6 +65,7 @@ export interface FinancialProfile {
   retirement_ytd_as_of?: string | null;
   retirement_ytd_source?: string | null;
   prior_year_federal_tax?: number | string | null;
+  prior_year_agi?: number | string | null;
   health_plan_type?: string | null;
   mega_backdoor_eligible?: boolean | null;
   traditional_ira_balance?: number | string | null;
@@ -91,6 +92,7 @@ export interface PaystubRecord {
   other_deductions: number | string | null;
   federal_tax_withheld: number | string | null;
   state_tax_withheld: number | string | null;
+  local_tax_withheld?: number | string | null;
   fica_medicare_tax: number | string | null;
   ytd_employee_deferrals?: number | string | null;
   ytd_employer_match?: number | string | null;
