@@ -32,6 +32,7 @@ export interface TaxBreakEvenInput {
 
 export interface TaxBreakEvenResult {
   tax_year: number;
+  using_ytd: boolean;
   note: string;
   gross_annual: number;
   pre_tax_shelters_annual: number;
@@ -83,14 +84,43 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
   const stub = input.stub;
   const periods = stub ? inferPeriodsPerYear(stub) : 24;
 
-  const grossAnnual = stub
-    ? num(stub.gross_pay) * periods
-    : num(input.annualGrossSalary);
-  const bonus = num(input.annualBonus);
+  const daysLeft = Math.max(0, 365 - dayOfYear(asOf));
+  const periodsRemaining = Math.max(0, Math.floor(daysLeft / (365 / periods)));
+  const periodsElapsed = Math.max(1, periods - periodsRemaining);
 
-  const preTaxPerPeriod =
-    num(stub?.pre_tax_401k) + num(stub?.hsa_contribution);
-  const preTaxAnnual = preTaxPerPeriod * periods;
+  const ytdGross = num(stub?.ytd_gross_pay);
+  const ytdFed = num(stub?.ytd_federal_tax_withheld);
+  const ytdState = num(stub?.ytd_state_tax_withheld);
+  const ytdLocal = num(stub?.ytd_local_tax_withheld);
+  const ytdPreTax401k = num(stub?.ytd_pre_tax_401k);
+  const ytdHsa = num(stub?.ytd_hsa);
+  const ytdHealth = num(stub?.ytd_healthcare_premiums);
+
+  const usingYtd = ytdGross > 0 || ytdFed > 0 || ytdState > 0 || ytdLocal > 0;
+
+  // When YTD gross is present, project EOY gross as actual YTD + remaining paychecks
+  // (bonuses already paid YTD are inside ytdGross, so don't double-count annualBonus).
+  const grossAnnual =
+    ytdGross > 0
+      ? ytdGross + num(stub?.gross_pay) * periodsRemaining
+      : stub
+        ? num(stub.gross_pay) * periods
+        : num(input.annualGrossSalary);
+  const bonus = ytdGross > 0 ? 0 : num(input.annualBonus);
+
+  const preTax401kAnnual =
+    ytdPreTax401k > 0
+      ? ytdPreTax401k + num(stub?.pre_tax_401k) * periodsRemaining
+      : num(stub?.pre_tax_401k) * periods;
+  const hsaAnnual =
+    ytdHsa > 0
+      ? ytdHsa + num(stub?.hsa_contribution) * periodsRemaining
+      : num(stub?.hsa_contribution) * periods;
+  const healthAnnual =
+    ytdHealth > 0
+      ? ytdHealth + num(stub?.healthcare_premiums) * periodsRemaining
+      : num(stub?.healthcare_premiums) * periods;
+  const preTaxAnnual = preTax401kAnnual + hsaAnnual + healthAnnual;
 
   const taxable = estimateTaxableIncome({
     annualGross: grossAnnual,
@@ -129,13 +159,22 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
   const statePer = num(stub?.state_tax_withheld);
   const localPer = num(stub?.local_tax_withheld);
 
-  const yearFrac = Math.min(1, Math.max(0.02, dayOfYear(asOf) / 365));
-  const periodsElapsed = Math.max(1, Math.round(periods * yearFrac));
-  const periodsRemaining = Math.max(0, periods - periodsElapsed);
+  const fedYtd = ytdFed > 0 ? ytdFed : fedPer * periodsElapsed;
+  const stateYtd = ytdState > 0 ? ytdState : statePer * periodsElapsed;
+  const localYtd = ytdLocal > 0 ? ytdLocal : localPer * periodsElapsed;
 
-  const perPeriodTotal = fedPer + statePer + localPer;
-  const withheldYtd = round2(perPeriodTotal * periodsElapsed);
-  const withheldEoy = round2(perPeriodTotal * periods);
+  const fedWithheldEoy = round2(
+    ytdFed > 0 ? ytdFed + fedPer * periodsRemaining : fedPer * periods
+  );
+  const stateWithheldEoy = round2(
+    ytdState > 0 ? ytdState + statePer * periodsRemaining : statePer * periods
+  );
+  const localWithheldEoy = round2(
+    ytdLocal > 0 ? ytdLocal + localPer * periodsRemaining : localPer * periods
+  );
+
+  const withheldYtd = round2(fedYtd + stateYtd + localYtd);
+  const withheldEoy = round2(fedWithheldEoy + stateWithheldEoy + localWithheldEoy);
   const gap = round2(liability - withheldEoy);
   const extraPer =
     periodsRemaining > 0 && gap > 0 ? round2(gap / periodsRemaining) : 0;
@@ -147,7 +186,6 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
   // IRS safe harbor: 110% of prior-year federal tax if prior-year AGI > $150k ($75k MFS), else 100%.
   const use110 = priorAgi > agiThreshold;
   const safeHarbor = prior > 0 ? round2(prior * (use110 ? 1.1 : 1.0)) : null;
-  const fedWithheldEoy = round2(fedPer * periods);
   const safeHarborMet =
     safeHarbor == null ? null : fedWithheldEoy >= safeHarbor;
 
@@ -156,6 +194,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
   const localNote = localEst.modeled
     ? `${localEst.locality} ~${localEst.rate_pct}% (${localEst.method})`
     : localEst.reason;
+  const sourceTag = usingYtd ? ' Grounded in paystub YTD.' : '';
 
   let headline: string;
   let body: string;
@@ -166,12 +205,16 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
       'Upload a paystub so we can project federal (+ state/local when modeled) liability against paycheck withholding.';
   } else if (onTrack) {
     headline = 'Projected withholding covers estimated liability';
-    body = `Est. ${taxYear} liability ~$${Math.round(liability).toLocaleString('en-US')} vs ~$${Math.round(withheldEoy).toLocaleString('en-US')} withheld by year-end at current paycheck rates.${
+    body = `Est. ${taxYear} liability ~$${Math.round(liability).toLocaleString('en-US')} vs ~$${Math.round(withheldEoy).toLocaleString('en-US')} withheld by year-end.${sourceTag}${
       stateEst.modeled ? '' : ` ${stateEst.reason}.`
     }${localEst.modeled ? ` Local: ${localEst.locality}.` : ` ${localEst.reason}.`} Still verify before filing — credits and FICA are excluded.`;
   } else {
     headline = `Short ~$${Math.round(gap).toLocaleString('en-US')} vs estimated tax`;
-    body = `To break even by Dec 31, add about $${Math.round(extraPer).toLocaleString('en-US')} withholding per remaining paycheck (${periodsRemaining} left), or make estimated payments.${
+    const actionText =
+      periodsRemaining > 0
+        ? `To break even by Dec 31, add about $${Math.round(extraPer).toLocaleString('en-US')} withholding per remaining paycheck (${periodsRemaining} left), or make estimated payments.`
+        : `No paychecks remain this year; estimated balance due at filing is ~$${Math.round(gap).toLocaleString('en-US')} (or make a Q4 estimated payment by Jan 15).`;
+    body = `${actionText}${sourceTag}${
       safeHarbor
         ? ` Safe-harbor target from prior-year tax: ~$${Math.round(safeHarbor).toLocaleString('en-US')}${
             safeHarborMet ? ' (projected met)' : ' (not yet met on current pace)'
@@ -184,6 +227,7 @@ export function computeTaxBreakEven(input: TaxBreakEvenInput): TaxBreakEvenResul
 
   return {
     tax_year: taxYear,
+    using_ytd: usingYtd,
     note: `${TAX_TABLE_NOTE} Local tax uses a curated city/ZIP table when available.`,
     gross_annual: round2(grossAnnual),
     pre_tax_shelters_annual: round2(preTaxAnnual),

@@ -55,8 +55,15 @@ You are a forensic payroll extraction engine. Analyze this paystub document and 
 - post_tax_roth_401k (number) — employee Roth 401(k) for THIS pay period only
 - employer_401k_match (number) — employer match / company contribution for THIS pay period only
 - hsa_contribution (number) — employee HSA for THIS pay period only
+- healthcare_premiums (number) — pre-tax medical/dental/vision premiums for THIS pay period only
 - net_pay (number)
-- ytd_employee_deferrals (number) — calendar year-to-date employee 401(k)+Roth total if printed; else 0
+- ytd_gross_pay (number) — calendar year-to-date gross pay if printed; else 0
+- ytd_federal_tax_withheld (number) — calendar year-to-date federal income tax withheld (exclude SS/Medicare) if printed; else 0
+- ytd_state_tax_withheld (number) — calendar year-to-date state income tax withheld if printed; else 0
+- ytd_local_tax_withheld (number) — calendar year-to-date city/local income tax withheld if printed; else 0
+- ytd_pre_tax_401k (number) — calendar year-to-date traditional/pre-tax 401(k) ONLY (exclude Roth 401k) if printed; else 0
+- ytd_healthcare_premiums (number) — calendar year-to-date pre-tax medical/dental/vision premiums if printed; else 0
+- ytd_employee_deferrals (number) — calendar year-to-date employee 401(k)+Roth combined total if printed; else 0
 - ytd_employer_match (number) — calendar year-to-date employer match if printed; else 0
 - ytd_hsa (number) — calendar year-to-date HSA if printed; else 0
 
@@ -115,9 +122,16 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
     const roth401k = Number(parsedData.post_tax_roth_401k || 0);
     const employerMatch = Number(parsedData.employer_401k_match || 0);
     const hsaContribution = Number(parsedData.hsa_contribution || 0);
+    const healthcarePremiums = Number(parsedData.healthcare_premiums || 0);
     const ytdEmployee = Number(parsedData.ytd_employee_deferrals || 0);
     const ytdEmployer = Number(parsedData.ytd_employer_match || 0);
     const ytdHsa = Number(parsedData.ytd_hsa || 0);
+    const ytdGrossPay = Number(parsedData.ytd_gross_pay || 0);
+    const ytdFedWithheld = Number(parsedData.ytd_federal_tax_withheld || 0);
+    const ytdStateWithheld = Number(parsedData.ytd_state_tax_withheld || 0);
+    const ytdLocalWithheld = Number(parsedData.ytd_local_tax_withheld || 0);
+    const ytdPreTax401k = Number(parsedData.ytd_pre_tax_401k || 0);
+    const ytdHealthcarePremiums = Number(parsedData.ytd_healthcare_premiums || 0);
 
     const supabase = getServiceSupabase();
 
@@ -144,9 +158,16 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
       post_tax_roth_401k: roth401k,
       employer_401k_match: employerMatch,
       hsa_contribution: hsaContribution,
+      healthcare_premiums: healthcarePremiums,
       ytd_employee_deferrals: ytdEmployee || null,
       ytd_employer_match: ytdEmployer || null,
       ytd_hsa: ytdHsa || null,
+      ytd_gross_pay: ytdGrossPay || null,
+      ytd_federal_tax_withheld: ytdFedWithheld || null,
+      ytd_state_tax_withheld: ytdStateWithheld || null,
+      ytd_local_tax_withheld: ytdLocalWithheld || null,
+      ytd_pre_tax_401k: ytdPreTax401k || null,
+      ytd_healthcare_premiums: ytdHealthcarePremiums || null,
       net_pay: net,
     };
 

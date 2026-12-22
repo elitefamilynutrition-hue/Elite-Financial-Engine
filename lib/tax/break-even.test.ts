@@ -154,5 +154,72 @@ describe('computeTaxBreakEven', () => {
     });
     expect(mfsHigh.safe_harbor_target).toBe(11_000);
   });
+
+  it('grounds year-end break-even in actual paystub YTD when printed (0 paychecks remaining)', () => {
+    const result = computeTaxBreakEven({
+      stub: {
+        pay_period_start: '2026-12-01',
+        pay_period_end: '2026-12-16',
+        pay_date: '2026-12-22',
+        gross_pay: 7_500,
+        net_pay: 4_800,
+        pre_tax_401k: 0,
+        post_tax_roth_401k: 500,
+        federal_tax_withheld: 1_200,
+        state_tax_withheld: 160,
+        ytd_gross_pay: 191_004.46,
+        ytd_federal_tax_withheld: 30_500.24,
+        ytd_state_tax_withheld: 4_005.58,
+        ytd_pre_tax_401k: 14_448.61,
+      },
+      annualBonus: 20_000, // should not double-count on top of ytd_gross_pay
+      filingStatus: 'Single',
+      stateOfResidence: 'AZ',
+      asOf: new Date(2026, 11, 22),
+    });
+
+    expect(result.using_ytd).toBe(true);
+    expect(result.periods_remaining_est).toBe(0);
+    expect(result.gross_annual).toBeCloseTo(191_004.46, 2);
+    expect(result.pre_tax_shelters_annual).toBeCloseTo(14_448.61, 2);
+    expect(result.withheld_ytd_est).toBeCloseTo(34_505.82, 2);
+    expect(result.withheld_projected_eoy).toBeCloseTo(34_505.82, 2);
+    // Federal ($31,107.40) + AZ 2.5% ($4,011.40) = $35,118.80 vs $34,505.82 withheld -> $612.98 gap
+    expect(result.gap_to_break_even).toBeCloseTo(612.98, 0);
+    expect(result.extra_per_paycheck).toBe(0);
+    expect(result.body).toContain('Grounded in paystub YTD');
+  });
+
+  it('includes pre-tax healthcare premiums and projects YTD + remaining paychecks mid-year', () => {
+    const result = computeTaxBreakEven({
+      stub: {
+        pay_period_start: '2026-06-01',
+        pay_period_end: '2026-06-16',
+        gross_pay: 5_000,
+        pre_tax_401k: 500,
+        healthcare_premiums: 200,
+        federal_tax_withheld: 700,
+        state_tax_withheld: 100,
+        ytd_gross_pay: 70_000,
+        ytd_pre_tax_401k: 6_000,
+        ytd_healthcare_premiums: 2_400,
+        ytd_federal_tax_withheld: 10_000,
+        ytd_state_tax_withheld: 1_400,
+      },
+      filingStatus: 'Single',
+      stateOfResidence: 'AZ',
+      asOf: new Date(2026, 5, 15),
+    });
+
+    expect(result.using_ytd).toBe(true);
+    expect(result.periods_remaining_est).toBeGreaterThan(0);
+    expect(result.gross_annual).toBe(70_000 + 5_000 * result.periods_remaining_est);
+    expect(result.pre_tax_shelters_annual).toBe(
+      6_000 + 2_400 + (500 + 200) * result.periods_remaining_est
+    );
+    expect(result.withheld_projected_eoy).toBe(
+      10_000 + 1_400 + (700 + 100) * result.periods_remaining_est
+    );
+  });
 });
 

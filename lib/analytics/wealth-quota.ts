@@ -32,6 +32,18 @@ export interface Paystub {
   ytd_employer_match?: number | string | null;
   /** Calendar YTD HSA from the stub (when printed). */
   ytd_hsa?: number | string | null;
+  /** Calendar YTD gross pay from the stub (when printed). */
+  ytd_gross_pay?: number | string | null;
+  /** Calendar YTD federal income tax withheld from the stub (when printed). */
+  ytd_federal_tax_withheld?: number | string | null;
+  /** Calendar YTD state income tax withheld from the stub (when printed). */
+  ytd_state_tax_withheld?: number | string | null;
+  /** Calendar YTD local/city income tax withheld from the stub (when printed). */
+  ytd_local_tax_withheld?: number | string | null;
+  /** Calendar YTD traditional (pre-tax) 401k deferrals from the stub (excluding Roth). */
+  ytd_pre_tax_401k?: number | string | null;
+  /** Calendar YTD pre-tax healthcare/dental/vision premiums from the stub. */
+  ytd_healthcare_premiums?: number | string | null;
 }
 
 export interface InstitutionYtd {

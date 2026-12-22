@@ -97,6 +97,12 @@ export interface PaystubRecord {
   ytd_employee_deferrals?: number | string | null;
   ytd_employer_match?: number | string | null;
   ytd_hsa?: number | string | null;
+  ytd_gross_pay?: number | string | null;
+  ytd_federal_tax_withheld?: number | string | null;
+  ytd_state_tax_withheld?: number | string | null;
+  ytd_local_tax_withheld?: number | string | null;
+  ytd_pre_tax_401k?: number | string | null;
+  ytd_healthcare_premiums?: number | string | null;
 }
 
 export interface UserFinancials {
