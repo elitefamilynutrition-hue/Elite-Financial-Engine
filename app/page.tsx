@@ -1,9 +1,11 @@
 ﻿'use client';
 
-import { useState, useEffect, useMemo, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { PlaidLinkButton } from '@/components/PlaidLinkButton';
+import { PlaidReconnectButton, type ReauthItem } from '@/components/PlaidReconnectButton';
+import { InfoTip } from '@/components/Dashboard/MetricExplain';
 import { TelemetryGrid } from '@/components/TelemetryGrid';
 import CapitalSimulator from '@/components/CapitalSimulator';
 import SettingsDrawer from '@/components/SettingsDrawer';
@@ -92,6 +94,27 @@ function DashboardContent() {
   const [excludeBusyId, setExcludeBusyId] = useState<string | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [labAllowed, setLabAllowed] = useState(false);
+  const [reauthItems, setReauthItems] = useState<ReauthItem[]>([]);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreMenuOpen]);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
@@ -312,18 +335,28 @@ function DashboardContent() {
       if (!res.ok) {
         throw new Error(data.error || `HTTP error! status: ${res.status}`);
       }
-      
-      if (data.sync_errors && data.sync_errors.length > 0) {
-        alert("Sync partially failed. These banks require re-authentication:\n\n" + data.sync_errors.join('\n'));
+
+      if (Array.isArray(data.items_requiring_reauth) && data.items_requiring_reauth.length > 0) {
+        setReauthItems(data.items_requiring_reauth);
+      } else {
+        setReauthItems([]);
+        if (data.sync_errors && data.sync_errors.length > 0) {
+          setDashboardError(`Sync partially failed: ${data.sync_errors.join(' · ')}`);
+        }
       }
-      
+
       if (data.status === 'SUCCESS' || data.message) await fetchDashboardData();
     } catch (error: any) {
       console.error('Failed to sync transactions:', error.message || error);
-      alert(`Sync Failed: ${error.message || 'Unknown error'}`);
+      setDashboardError(`Sync failed: ${error.message || 'Unknown error'}`);
     } finally {
       setIsSyncing(false);
     }
+  };
+
+  const handleReauthSuccess = async (itemId: string) => {
+    setReauthItems((prev) => prev.filter((item) => item.item_id !== itemId));
+    await syncTransactions(false);
   };
 
   useEffect(() => {
@@ -552,101 +585,189 @@ function DashboardContent() {
       )}
       
       <div className="max-w-6xl mx-auto space-y-10">
-        {dashboardError && (
+        {(dashboardError || (reauthItems.length > 0 && currentTab !== 'dashboard')) && (
           <div
-            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-rose-900/50 bg-rose-950/30 px-4 py-3 text-sm text-rose-200"
+            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-amber-800/50 bg-amber-950/25 px-4 py-2.5 text-xs text-amber-100"
             role="alert"
           >
-            <p>{dashboardError}</p>
-            <button
-              type="button"
-              onClick={() => {
-                void fetchDashboardData();
-              }}
-              className="shrink-0 bg-rose-800/60 hover:bg-rose-700/70 text-rose-50 font-semibold py-1.5 px-3 rounded-md transition text-xs"
-            >
-              Retry
-            </button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              {dashboardError && <span className="text-rose-200">{dashboardError}</span>}
+              {currentTab !== 'dashboard' &&
+                reauthItems.map((item) => (
+                  <span key={item.item_id} className="inline-flex items-center gap-2">
+                    <span>
+                      {item.institution_name || `Bank ${item.item_id.slice(0, 6)}`} needs reconnect
+                    </span>
+                    <PlaidReconnectButton
+                      itemId={item.item_id}
+                      institutionName={item.institution_name}
+                      onSuccess={() => {
+                        void handleReauthSuccess(item.item_id);
+                      }}
+                    />
+                  </span>
+                ))}
+            </div>
+            {dashboardError && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void fetchDashboardData();
+                  }}
+                  className="bg-rose-800/60 hover:bg-rose-700/70 text-rose-50 font-semibold py-1 px-2.5 rounded-md transition text-[11px]"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDashboardError(null)}
+                  className="text-zinc-400 hover:text-zinc-200 text-[11px] px-1"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
           </div>
         )}
         <header className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 border-b border-zinc-800 pb-6">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white">Elite Capital Engine</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-3xl font-bold tracking-tight text-white">Elite Capital Engine</h1>
+              <InfoTip
+                title="Command Bar Guide"
+                body="Sync Telemetry pulls latest Plaid balances & transactions. Sparring Chat opens your AI financial coach. Configure Targets opens paystub upload, YTD, tax, and goal settings. Use More for Full refresh, Gemini Audit, Snapshots, Lab, Billing, and Sign out."
+              />
+            </div>
             <p className="text-zinc-400 text-sm">Automated sync and intelligent portfolio telemetry</p>
           </div>
-          <div className="flex items-center gap-3 flex-wrap justify-end">
-            {labAllowed ? (
-              <Link
-                href="/lab"
-                className="bg-amber-950/40 hover:bg-amber-900/50 border border-amber-800/60 text-amber-200 font-semibold py-2.5 px-4 rounded-lg transition text-sm"
-              >
-                Lab
-              </Link>
-            ) : null}
-            <button
-              onClick={openBillingPortal}
-              disabled={isOpeningPortal}
-              className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-50 text-zinc-400 hover:text-zinc-200 font-semibold py-2.5 px-4 rounded-lg transition text-sm"
-            >
-              {isOpeningPortal ? 'Opening…' : 'Manage billing'}
-            </button>
-            <button
-              onClick={handleSignOut}
-              className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-zinc-200 font-semibold py-2.5 px-4 rounded-lg transition text-sm"
-            >
-              Sign out
-            </button>
-            <button
-              onClick={() => setIsSettingsOpen(true)}
-              className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-semibold py-2.5 px-4 rounded-lg transition text-sm"
-            >
-              Configure Targets
-            </button>
+          <div className="flex items-center gap-2.5 flex-wrap justify-end">
             <button
               onClick={() => syncTransactions(false)}
               disabled={isSyncing}
-              className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 text-zinc-200 font-semibold py-2.5 px-4 rounded-lg transition flex items-center gap-2 text-sm"
+              title="Pull latest balances and transactions from linked banks"
+              className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 text-zinc-200 font-semibold py-2 px-3.5 rounded-lg transition flex items-center gap-2 text-sm"
             >
               <span className={`h-2 w-2 rounded-full ${isSyncing ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
               {isSyncing ? 'Syncing...' : 'Sync Telemetry'}
             </button>
             <button
-              onClick={() => syncTransactions(true)}
-              disabled={isSyncing}
-              title="Clears Plaid cursors and re-downloads history"
-              className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-50 text-zinc-400 hover:text-zinc-200 font-semibold py-2.5 px-3 rounded-lg transition text-sm"
-            >
-              Full refresh
-            </button>
-            <button
               onClick={() => setIsChatOpen(true)}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 px-4 rounded-lg transition flex items-center gap-2 text-sm shadow-lg shadow-indigo-500/20"
+              title="Ask AI questions about your cash flow, taxes, or portfolio"
+              className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 px-3.5 rounded-lg transition flex items-center gap-2 text-sm shadow-lg shadow-indigo-500/20"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
               </svg>
               Sparring Chat
             </button>
-            <div className="flex flex-col items-end gap-1">
-              <button
-                onClick={runGeminiAudit}
-                disabled={isAuditing || accounts.length === 0}
-                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-semibold py-2.5 px-5 rounded-lg transition text-sm"
-              >
-                {isAuditing ? 'Auditing Portfolios...' : 'Run Gemini Audit'}
-              </button>
-              <p className="text-[10px] text-zinc-500 max-w-[14rem] text-right leading-snug">
-                Not financial, tax, or investment advice. AI output can be wrong — verify before you act.
-              </p>
-            </div>
             <button
-              onClick={runManualSnapshot}
-              disabled={isSnapshotting || !userId}
-              className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold py-2.5 px-5 rounded-lg transition flex items-center gap-2 text-sm"
+              onClick={() => setIsSettingsOpen(true)}
+              title="Upload paystubs, edit income/tax/YTD settings, and tune goals"
+              className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-semibold py-2 px-3.5 rounded-lg transition text-sm"
             >
-              📸 {isSnapshotting ? 'Stamping...' : 'Stamp Snapshot'}
+              Configure Targets
             </button>
             <PlaidLinkButton onSuccessAction={() => { syncTransactions(); fetchDashboardData(); }} />
+
+            <div ref={moreMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                aria-expanded={moreMenuOpen}
+                className="bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold py-2 px-3.5 rounded-lg transition text-sm inline-flex items-center gap-1.5"
+              >
+                <span>More</span>
+                <span className="text-[10px] text-zinc-500">{moreMenuOpen ? '▲' : '▼'}</span>
+              </button>
+              {moreMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 z-50 w-72 rounded-xl border border-zinc-700 bg-zinc-950/95 p-2 shadow-2xl backdrop-blur space-y-1">
+                  <button
+                    type="button"
+                    disabled={isAuditing || accounts.length === 0}
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void runGeminiAudit();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-900 disabled:opacity-40 transition"
+                  >
+                    <p className="text-xs font-semibold text-indigo-300">
+                      {isAuditing ? 'Auditing Portfolios...' : 'Run Gemini Audit'}
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Full AI forensic review of balances & spend. Not financial/tax advice.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSnapshotting || !userId}
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void runManualSnapshot();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-900 disabled:opacity-40 transition"
+                  >
+                    <p className="text-xs font-semibold text-emerald-300">
+                      {isSnapshotting ? 'Stamping...' : 'Stamp Snapshot'}
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Save today&apos;s net worth &amp; baseline to your historical trend chart.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void syncTransactions(true);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-900 disabled:opacity-40 transition"
+                  >
+                    <p className="text-xs font-semibold text-zinc-200">Full refresh</p>
+                    <p className="text-[11px] text-zinc-500">
+                      Clears Plaid cursors and re-downloads full transaction history.
+                    </p>
+                  </button>
+                  {labAllowed && (
+                    <Link
+                      href="/lab"
+                      onClick={() => setMoreMenuOpen(false)}
+                      className="block w-full text-left px-3 py-2 rounded-lg hover:bg-amber-950/40 transition"
+                    >
+                      <p className="text-xs font-semibold text-amber-300">Operator Lab &amp; God Mode</p>
+                      <p className="text-[11px] text-zinc-500">
+                        Market radar, forecasts, paper playground, and RAG tax lab.
+                      </p>
+                    </Link>
+                  )}
+                  <div className="border-t border-zinc-800 my-1" />
+                  <button
+                    type="button"
+                    disabled={isOpeningPortal}
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void openBillingPortal();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-900 disabled:opacity-40 transition"
+                  >
+                    <p className="text-xs font-semibold text-zinc-300">
+                      {isOpeningPortal ? 'Opening…' : 'Manage billing'}
+                    </p>
+                    <p className="text-[11px] text-zinc-500">Stripe subscription &amp; invoices.</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void handleSignOut();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-rose-950/30 transition"
+                  >
+                    <p className="text-xs font-semibold text-rose-300">Sign out</p>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -698,6 +819,10 @@ function DashboardContent() {
               baselineTelemetry={baselineTelemetry}
               freshness={freshness}
               pendingCorrelations={survivalCorrelations.length}
+              reauthItems={reauthItems}
+              onReauthSuccess={(itemId) => {
+                void handleReauthSuccess(itemId);
+              }}
               onOpenSettings={() => setIsSettingsOpen(true)}
               onJumpToBaseline={() => {
                 document

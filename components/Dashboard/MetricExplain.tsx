@@ -1,5 +1,70 @@
 'use client';
 
+import React, { useEffect, useRef, useState } from 'react';
+
+/** Compact circular (i) button with click-to-toggle explanation popover. */
+export function InfoTip({
+  title,
+  body,
+  align = 'left',
+}: {
+  title: string;
+  body: string;
+  align?: 'left' | 'right';
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <span ref={wrapRef} className="relative inline-flex items-center">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        aria-label={`About ${title}`}
+        aria-expanded={open}
+        className="w-4 h-4 rounded-full border border-zinc-700 bg-zinc-900/80 text-[10px] font-mono font-semibold text-zinc-400 hover:text-zinc-100 hover:border-zinc-500 inline-flex items-center justify-center transition leading-none"
+      >
+        i
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label={title}
+          className={`absolute top-full mt-2 z-40 w-64 rounded-lg border border-zinc-700 bg-zinc-950/95 p-3 shadow-xl text-left backdrop-blur ${
+            align === 'right' ? 'right-0' : 'left-0'
+          }`}
+        >
+          <p className="text-[11px] font-semibold text-zinc-100 mb-1">{title}</p>
+          <p className="text-[11px] leading-relaxed text-zinc-400 font-normal normal-case tracking-normal">
+            {body}
+          </p>
+        </div>
+      )}
+    </span>
+  );
+}
+
 /** Compact education block under dashboard metrics. */
 export function MetricExplain({
   headline,

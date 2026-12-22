@@ -5,6 +5,13 @@ import { classifyPlaidTransaction, toCategoryString } from '@/lib/plaid/classify
 import { syncInvestmentTransactions } from '@/lib/plaid/investments';
 import { syncInvestmentHoldings } from '@/lib/plaid/holdings';
 
+export interface SyncItemReauth {
+  item_id: string;
+  institution_name: string | null;
+  error_code: string | null;
+  message: string;
+}
+
 export interface SyncUserResult {
   user_id: string;
   items: number;
@@ -14,6 +21,7 @@ export interface SyncUserResult {
   investments_added: number;
   orphans_deleted: number;
   sync_errors: string[];
+  items_requiring_reauth: SyncItemReauth[];
   message?: string;
 }
 
@@ -51,6 +59,7 @@ export async function syncUserTransactions(
       investments_added: 0,
       orphans_deleted: 0,
       sync_errors: [],
+      items_requiring_reauth: [],
       message: 'No linked items found to sync.',
     };
   }
@@ -60,6 +69,7 @@ export async function syncUserTransactions(
   let totalRemoved = 0;
   let totalInvestmentsAdded = 0;
   const errors: string[] = [];
+  const itemsRequiringReauth: SyncItemReauth[] = [];
 
   for (const item of items) {
     try {
@@ -241,13 +251,20 @@ export async function syncUserTransactions(
         .eq('user_id', item.user_id);
     } catch (itemErr: unknown) {
       const err = itemErr as {
-        response?: { data?: { error_message?: string } };
+        response?: { data?: { error_code?: string; error_message?: string } };
         message?: string;
       };
+      const errorCode = err?.response?.data?.error_code || null;
       const errorMsg =
         err?.response?.data?.error_message || err.message || 'Unknown item sync error';
       console.error(`Error syncing item ${item.item_id}:`, errorMsg);
       errors.push(`Item ${item.item_id}: ${errorMsg}`);
+      itemsRequiringReauth.push({
+        item_id: item.item_id,
+        institution_name: item.institution_name || null,
+        error_code: errorCode,
+        message: errorMsg,
+      });
     }
   }
 
@@ -339,5 +356,6 @@ export async function syncUserTransactions(
     investments_added: totalInvestmentsAdded,
     orphans_deleted: orphansDeleted,
     sync_errors: errors,
+    items_requiring_reauth: itemsRequiringReauth,
   };
 }

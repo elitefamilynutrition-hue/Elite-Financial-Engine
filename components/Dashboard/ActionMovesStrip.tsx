@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { InfoTip } from '@/components/Dashboard/MetricExplain';
+import { PlaidReconnectButton, type ReauthItem } from '@/components/PlaidReconnectButton';
 
 export interface DashboardFreshness {
   computed_at: string;
@@ -13,6 +15,8 @@ export interface DashboardFreshness {
 interface ActionMove {
   id: string;
   kicker: string;
+  infoTitle: string;
+  infoBody: string;
   title: string;
   detail: string;
   tone: 'good' | 'warn' | 'info';
@@ -36,6 +40,8 @@ export default function ActionMovesStrip({
   baselineTelemetry,
   freshness,
   pendingCorrelations,
+  reauthItems = [],
+  onReauthSuccess,
   onOpenSettings,
   onJumpToBaseline,
 }: {
@@ -44,6 +50,8 @@ export default function ActionMovesStrip({
   baselineTelemetry: any;
   freshness: DashboardFreshness | null;
   pendingCorrelations: number;
+  reauthItems?: ReauthItem[];
+  onReauthSuccess?: (itemId: string) => void;
   onOpenSettings: () => void;
   onJumpToBaseline: () => void;
 }) {
@@ -59,6 +67,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'survival',
         kicker: '1 · Survival Floor',
+        infoTitle: 'Survival Floor',
+        infoBody:
+          'Your bare-minimum monthly survival expenses multiplied by your target emergency months (usually 3–6). Compared against liquid checking/savings balances.',
         title: 'Emergency floor funded',
         detail: `Liquid cash covers your ${baselineTelemetry.survival_matrix?.target_months || 6}-month target (${formatMoney(floor)}) with ${formatMoney(-gap)} buffer.`,
         tone: 'good',
@@ -69,6 +80,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'survival',
         kicker: '1 · Survival Floor',
+        infoTitle: 'Survival Floor',
+        infoBody:
+          'Your bare-minimum monthly survival expenses multiplied by your target emergency months (usually 3–6). Compared against liquid checking/savings balances.',
         title: `Build ${formatMoney(gap)} liquid buffer`,
         detail: `Checking/savings (${formatMoney(liquidCapital)}) sit below your ${formatMoney(floor)} target. Dispute any mislabeled creep first.`,
         tone: 'warn',
@@ -87,6 +101,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'quota',
         kicker: '2 · Wealth Quota',
+        infoTitle: '20% Wealth Quota & IRS Caps',
+        infoBody:
+          'Tracks whether you invest at least 20% of gross income across employee 401(k) deferrals, employer match, and HSA—and tells you where to redirect money once you hit the annual IRS 401(k) cap.',
         title: `Redirect ~${formatMoney(nextSteps.monthly_redirect_after_max)}/mo after 401(k) cap`,
         detail: `401(k) projects full around ${nextSteps.projected_401k_max_date}. Next vehicle: ${nextSteps.next_vehicle_label}.`,
         tone: 'info',
@@ -97,6 +114,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'quota',
         kicker: '2 · Wealth Quota',
+        infoTitle: '20% Wealth Quota & IRS Caps',
+        infoBody:
+          'Tracks whether you invest at least 20% of gross income across employee 401(k) deferrals, employer match, and HSA—and tells you where to redirect money once you hit the annual IRS 401(k) cap.',
         title: '20% wealth rule hit',
         detail: `Paycheck deferrals + match cover your ${formatMoney(Number(wq.gross_target || 0))} annual target. Deploy surplus to debt or taxable.`,
         tone: 'good',
@@ -107,6 +127,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'quota',
         kicker: '2 · Wealth Quota',
+        infoTitle: '20% Wealth Quota & IRS Caps',
+        infoBody:
+          'Tracks whether you invest at least 20% of gross income across employee 401(k) deferrals, employer match, and HSA—and tells you where to redirect money once you hit the annual IRS 401(k) cap.',
         title: `Deploy ${formatMoney(remMo)}/mo toward 20% rule`,
         detail: `Still short of your ${formatMoney(Number(wq.gross_target || 0))} annual wealth target. Boost deferrals or automate monthly brokerage buys.`,
         tone: 'warn',
@@ -126,6 +149,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'tax',
         kicker: `3 · Tax Break-Even (${tax.tax_year})`,
+        infoTitle: 'Year-End Tax Break-Even',
+        infoBody:
+          'Estimates your full-year federal, state, and local income tax liability vs. projected paycheck withholding so you avoid a surprise tax bill or underpayment penalty.',
         title: `Add ~${formatMoney(extra)}/paycheck withholding`,
         detail: `Projected EOY shortfall is ~${formatMoney(gap)} across ${tax.periods_remaining_est} remaining paychecks.`,
         tone: 'warn',
@@ -136,6 +162,9 @@ export default function ActionMovesStrip({
       moves.push({
         id: 'tax',
         kicker: `3 · Tax Break-Even (${tax.tax_year})`,
+        infoTitle: 'Year-End Tax Break-Even',
+        infoBody:
+          'Estimates your full-year federal, state, and local income tax liability vs. projected paycheck withholding so you avoid a surprise tax bill or underpayment penalty.',
         title: 'Withholding on track to break even',
         detail: `Projected EOY withholding (~${formatMoney(Number(tax.withheld_projected_eoy || 0))}) covers estimated liability (~${formatMoney(Number(tax.liability_annual || 0))}).`,
         tone: 'good',
@@ -147,6 +176,9 @@ export default function ActionMovesStrip({
     moves.push({
       id: 'tax',
       kicker: '3 · Payroll Telemetry',
+      infoTitle: 'Payroll Telemetry',
+      infoBody:
+        'Upload a recent W-2 paystub in Settings so the engine can read your 401(k) deferrals, employer match, HSA, and tax withholding automatically.',
       title: 'Upload a recent paystub',
       detail: 'Unlocks automatic 401(k)/match run-rate, IRS cap date projection, and year-end tax break-even math.',
       tone: 'info',
@@ -183,16 +215,32 @@ export default function ActionMovesStrip({
   return (
     <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+        <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold tracking-tight text-white uppercase">
             This Month&apos;s 3 Moves
           </h2>
-          <p className="text-[11px] text-zinc-500">
-            Highest-leverage actions synthesized from your Survival Floor, Wealth Quota, and Tax Break-Even.
-          </p>
+          <InfoTip
+            title="This Month's 3 Moves"
+            body="Your highest-leverage actions right now, synthesized from your Survival Floor, 20% Wealth Quota, and Year-End Tax Break-Even. Click any (i) icon to see how a card is calculated."
+          />
         </div>
-        {housekeeping.length > 0 && (
+        {(housekeeping.length > 0 || reauthItems.length > 0) && (
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+            {reauthItems.map((item) => (
+              <span
+                key={item.item_id}
+                className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-950/50 border border-amber-700/60 text-amber-200 font-mono text-[10px]"
+              >
+                <span>
+                  {item.institution_name || `Bank ${item.item_id.slice(0, 6)}`} needs reconnect
+                </span>
+                <PlaidReconnectButton
+                  itemId={item.item_id}
+                  institutionName={item.institution_name}
+                  onSuccess={() => onReauthSuccess?.(item.item_id)}
+                />
+              </span>
+            ))}
             {housekeeping.map((item) => (
               <span
                 key={item}
@@ -206,15 +254,22 @@ export default function ActionMovesStrip({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {moves.map((m) => (
+        {moves.map((m, idx) => (
           <div
             key={m.id}
             className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${toneStyle[m.tone]}`}
           >
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                <span className={`w-1.5 h-1.5 rounded-full ${dotStyle[m.tone]}`} />
-                <span>{m.kicker}</span>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                <span className="inline-flex items-center gap-2">
+                  <span className={`w-1.5 h-1.5 rounded-full ${dotStyle[m.tone]}`} />
+                  <span>{m.kicker}</span>
+                </span>
+                <InfoTip
+                  title={m.infoTitle}
+                  body={m.infoBody}
+                  align={idx === moves.length - 1 ? 'right' : 'left'}
+                />
               </div>
               <p className="text-sm font-semibold text-zinc-100 leading-snug">{m.title}</p>
               <p className="text-xs text-zinc-400 leading-relaxed">{m.detail}</p>

@@ -37,6 +37,8 @@ export async function POST(request: NextRequest) {
       investments_added: result.investments_added,
       orphans_deleted: result.orphans_deleted,
       sync_errors: result.sync_errors.length > 0 ? result.sync_errors : undefined,
+      items_requiring_reauth:
+        result.items_requiring_reauth.length > 0 ? result.items_requiring_reauth : undefined,
     });
   } catch (error: unknown) {
     const apiRes = toErrorResponse(error, 'plaid-sync');
