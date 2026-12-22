@@ -75,7 +75,14 @@ export default function BaselineMatrixSection({
             </div>
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-zinc-400">
-                <span>Gross Target (Annual):</span>
+                <span>
+                  Gross Target (20% of $
+                  {Number(baselineTelemetry.wealth_quota_meta?.gross_annual || 0).toLocaleString(
+                    'en-US',
+                    { maximumFractionDigits: 0 }
+                  )}
+                  ):
+                </span>
                 <span>
                   $
                   {Number(baselineTelemetry.wealth_quota.gross_target).toLocaleString('en-US', {
@@ -224,9 +231,16 @@ export default function BaselineMatrixSection({
           {/* 2. Tax Break-Even */}
           {baselineTelemetry.tax_break_even && (
             <div className="space-y-3 p-5 bg-zinc-950 border border-zinc-800 rounded-lg">
-              <h3 className="text-sm font-semibold text-sky-400 uppercase tracking-wider">
-                Tax Break-Even ({baselineTelemetry.tax_break_even.tax_year})
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-sky-400 uppercase tracking-wider">
+                  Tax Break-Even ({baselineTelemetry.tax_break_even.tax_year})
+                </h3>
+                {baselineTelemetry.tax_break_even.using_ytd && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800/60 text-[10px] font-mono text-emerald-300">
+                    Paystub YTD
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-zinc-500 leading-relaxed">
                 Estimated liability vs paycheck withholding so you can aim to break even by
                 year-end. Local wage tax uses city/ZIP when curated.

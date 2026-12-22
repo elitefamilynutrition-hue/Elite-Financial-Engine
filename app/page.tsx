@@ -263,7 +263,7 @@ function DashboardContent() {
 
   const fetchDashboardData = async () => {
     try {
-      const res = await fetch('/api/telemetry/dashboard');
+      const res = await fetch('/api/telemetry/dashboard', { cache: 'no-store' });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
         const statusHint =

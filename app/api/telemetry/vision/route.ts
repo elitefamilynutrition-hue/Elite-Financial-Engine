@@ -6,6 +6,7 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/http/rate-limit';
 import { requireActiveSubscription } from '@/lib/auth/require-entitlement';
 import { toErrorResponse } from '@/lib/http/api-error';
 import { calculateMarginalBracket } from '@/lib/tax/brackets';
+import { periodsRemainingInYear } from '@/lib/analytics/wealth-quota';
 
 export async function POST(request: Request) {
   try {
@@ -62,8 +63,9 @@ You are a forensic payroll extraction engine. Analyze this paystub document and 
 - ytd_state_tax_withheld (number) — calendar year-to-date state income tax withheld if printed; else 0
 - ytd_local_tax_withheld (number) — calendar year-to-date city/local income tax withheld if printed; else 0
 - ytd_pre_tax_401k (number) — calendar year-to-date traditional/pre-tax 401(k) ONLY (exclude Roth 401k) if printed; else 0
+- ytd_roth_401k (number) — calendar year-to-date Roth 401(k) ONLY if printed; else 0
 - ytd_healthcare_premiums (number) — calendar year-to-date pre-tax medical/dental/vision premiums if printed; else 0
-- ytd_employee_deferrals (number) — calendar year-to-date employee 401(k)+Roth combined total if printed; else 0
+- ytd_employee_deferrals (number) — calendar year-to-date combined employee Traditional 401(k) + Roth 401(k) total if printed; else 0
 - ytd_employer_match (number) — calendar year-to-date employer match if printed; else 0
 - ytd_hsa (number) — calendar year-to-date HSA if printed; else 0
 
@@ -123,7 +125,6 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
     const employerMatch = Number(parsedData.employer_401k_match || 0);
     const hsaContribution = Number(parsedData.hsa_contribution || 0);
     const healthcarePremiums = Number(parsedData.healthcare_premiums || 0);
-    const ytdEmployee = Number(parsedData.ytd_employee_deferrals || 0);
     const ytdEmployer = Number(parsedData.ytd_employer_match || 0);
     const ytdHsa = Number(parsedData.ytd_hsa || 0);
     const ytdGrossPay = Number(parsedData.ytd_gross_pay || 0);
@@ -131,7 +132,13 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
     const ytdStateWithheld = Number(parsedData.ytd_state_tax_withheld || 0);
     const ytdLocalWithheld = Number(parsedData.ytd_local_tax_withheld || 0);
     const ytdPreTax401k = Number(parsedData.ytd_pre_tax_401k || 0);
+    const ytdRoth401k = Number(parsedData.ytd_roth_401k || 0);
     const ytdHealthcarePremiums = Number(parsedData.ytd_healthcare_premiums || 0);
+    // Ensure combined employee 401(k) YTD sums Traditional + Roth when listed on separate lines.
+    const ytdEmployee = Math.max(
+      Number(parsedData.ytd_employee_deferrals || 0),
+      ytdPreTax401k + ytdRoth401k
+    );
 
     const supabase = getServiceSupabase();
 
@@ -209,9 +216,25 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
       else if (periodDays <= 14) periodsPerYear = 26;
       else if (periodDays >= 27) periodsPerYear = 12;
 
-      const annualPreTaxDeductions = (preTax401k + hsaContribution) * periodsPerYear;
-      const annualGross = Number(userProfile.annual_gross_salary || 0) || (gross * periodsPerYear);
-      const annualBonus = Number(userProfile.annual_bonus_target || 0);
+      const periodsRemaining = periodsRemainingInYear(periodsPerYear);
+      const annualPreTax401k =
+        ytdPreTax401k > 0
+          ? ytdPreTax401k + preTax401k * periodsRemaining
+          : preTax401k * periodsPerYear;
+      const annualHsa =
+        ytdHsa > 0
+          ? ytdHsa + hsaContribution * periodsRemaining
+          : hsaContribution * periodsPerYear;
+      const annualHealth =
+        ytdHealthcarePremiums > 0
+          ? ytdHealthcarePremiums + healthcarePremiums * periodsRemaining
+          : healthcarePremiums * periodsPerYear;
+      const annualPreTaxDeductions = annualPreTax401k + annualHsa + annualHealth;
+      const annualGross =
+        ytdGrossPay > 0
+          ? ytdGrossPay + gross * periodsRemaining
+          : Number(userProfile.annual_gross_salary || 0) || gross * periodsPerYear;
+      const annualBonus = ytdGrossPay > 0 ? 0 : Number(userProfile.annual_bonus_target || 0);
 
       const dynamicBracket = calculateMarginalBracket({
         annualGross,
@@ -224,12 +247,12 @@ Return ONLY valid JSON with these exact keys. If a date field is missing, defaul
         marginal_tax_bracket: dynamicBracket,
       };
 
-      // Sync institution YTD from paystub when the stub prints calendar YTD —
-      // keeps Wealth Quota aligned with Fidelity/Vanguard until the user overrides.
+      // Sync institution YTD from paystub when printed — only update non-zero
+      // buckets so a paystub that omits employer match doesn't wipe Fidelity YTD.
       if (ytdEmployee + ytdEmployer + ytdHsa > 0) {
-        profilePatch.retirement_ytd_employee = ytdEmployee;
-        profilePatch.retirement_ytd_employer = ytdEmployer;
-        profilePatch.retirement_ytd_hsa = ytdHsa;
+        if (ytdEmployee > 0) profilePatch.retirement_ytd_employee = ytdEmployee;
+        if (ytdEmployer > 0) profilePatch.retirement_ytd_employer = ytdEmployer;
+        if (ytdHsa > 0) profilePatch.retirement_ytd_hsa = ytdHsa;
         profilePatch.retirement_ytd_as_of = payDate;
         profilePatch.retirement_ytd_source = 'Paystub YTD';
       }

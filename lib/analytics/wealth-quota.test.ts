@@ -115,6 +115,25 @@ describe('monthsRemainingInYear', () => {
     expect(monthsRemainingInYear(new Date(2026, 0, 15))).toBe(12);
     expect(monthsRemainingInYear(new Date(2026, 11, 1))).toBe(1);
   });
+
+  it('grounds gross_annual and 20% target in ytd_gross_pay at year-end', () => {
+    const q = computeWealthQuota(
+      {
+        pay_period_start: '2026-12-01',
+        pay_period_end: '2026-12-16',
+        pay_date: '2026-12-22',
+        gross_pay: 7_500,
+        net_pay: 4_800,
+        ytd_gross_pay: 191_004.46,
+        ytd_employee_deferrals: 19_739.24,
+      },
+      { asOf: new Date(2026, 11, 22) }
+    );
+    expect(q.gross_annual).toBeCloseTo(191_004.46, 2);
+    expect(q.target_annual).toBeCloseTo(191_004.46 * 0.2, 2);
+    expect(q.credited_annual).toBeCloseTo(19_739.24, 2);
+    expect(q.credited_source).toBe('paystub_ytd');
+  });
 });
 
 function round2(value: number): number {

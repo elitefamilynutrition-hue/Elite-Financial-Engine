@@ -112,6 +112,18 @@ function num(value: number | string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function dayOfYear(d: Date): number {
+  const start = new Date(d.getFullYear(), 0, 0);
+  return Math.floor((d.getTime() - start.getTime()) / 86_400_000);
+}
+
+/** Remaining pay periods in the calendar year from `asOf` (0 near Dec 31). */
+export function periodsRemainingInYear(periodsPerYear: number, asOf: Date = new Date()): number {
+  if (periodsPerYear <= 0) return 0;
+  const daysLeft = Math.max(0, 365 - dayOfYear(asOf));
+  return Math.max(0, Math.floor(daysLeft / (365 / periodsPerYear)));
+}
+
 function ytdBundle(
   employee: number,
   employer: number,
@@ -165,7 +177,14 @@ export function computeWealthQuota(
   }
 
   const periods = inferPeriodsPerYear(stub);
-  const grossAnnual = num(stub.gross_pay) * periods;
+  const periodsRemaining = periodsRemainingInYear(periods, asOf);
+  const ytdGross = num(stub.ytd_gross_pay);
+  // Ground annual gross in actual YTD + remaining paychecks when printed on the stub
+  // so Wealth Quota and Tax Break-Even always agree on the same annual income basis.
+  const grossAnnual =
+    ytdGross > 0
+      ? ytdGross + num(stub.gross_pay) * periodsRemaining
+      : num(stub.gross_pay) * periods;
   const targetAnnual = grossAnnual * WEALTH_QUOTA_RATE;
 
   const institution = ytdBundle(

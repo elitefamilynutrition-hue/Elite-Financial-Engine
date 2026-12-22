@@ -21,6 +21,18 @@ import {
 const RECENT_TX_DAYS = 120;
 const RECENT_TX_LIMIT = 800;
 
+export const dynamic = 'force-dynamic';
+
+function positiveOrFallback(
+  primary: number | string | null | undefined,
+  fallback: number | string | null | undefined
+): number {
+  const p = Number(primary ?? 0);
+  if (Number.isFinite(p) && p > 0) return p;
+  const f = Number(fallback ?? 0);
+  return Number.isFinite(f) && f > 0 ? f : 0;
+}
+
 /**
  * Session-scoped dashboard payload: accounts + recent txs + baseline telemetry.
  * recent_transactions are scoped to LIVE financial_accounts only (orphan Plaid
@@ -71,9 +83,11 @@ export async function GET() {
     const nextSteps = computeWealthQuotaNextSteps({
       quota,
       age: financials.profile?.current_age,
-      ytdEmployeeDeferrals:
-        financials.profile?.retirement_ytd_employee ?? stub?.ytd_employee_deferrals,
-      ytdHsa: financials.profile?.retirement_ytd_hsa ?? stub?.ytd_hsa,
+      ytdEmployeeDeferrals: positiveOrFallback(
+        financials.profile?.retirement_ytd_employee,
+        stub?.ytd_employee_deferrals
+      ),
+      ytdHsa: positiveOrFallback(financials.profile?.retirement_ytd_hsa, stub?.ytd_hsa),
       periodEmployeeDeferral: periodEmployee,
       periodHsa: Number(stub?.hsa_contribution || 0),
       healthPlanType: financials.profile?.health_plan_type as string | null | undefined,
@@ -124,10 +138,13 @@ export async function GET() {
     });
     const burnBreakdown = summarizeBurnContributors(recentTx as never, { windowDays: 30 });
 
-    const annualContribution =
-      savings.monthly_savings > 0
-        ? savings.monthly_savings * 12
-        : Math.max(0, quota.remaining_monthly) * 12;
+    // Combine upstream paycheck retirement contributions (401k + match + HSA)
+    // with after-tax bank savings so paystub & YTD updates flow straight into FIRE.
+    const afterTaxAnnualSavings =
+      savings.monthly_savings > 0 ? savings.monthly_savings * 12 : 0;
+    const annualContribution = Math.round(
+      quota.credited_annual + afterTaxAnnualSavings
+    );
 
     const fire = computeFireProjection({
       currentNetWorth: nw.netWorth,
@@ -279,6 +296,7 @@ export async function GET() {
         },
         tax_break_even: {
           tax_year: taxBreakEven.tax_year,
+          using_ytd: taxBreakEven.using_ytd,
           liability_annual: taxBreakEven.liability_annual,
           federal_liability: taxBreakEven.federal_liability,
           state_liability: taxBreakEven.state_liability,
