@@ -20,7 +20,7 @@ import { pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
 
 export type TransactionIntent = 'survival' | 'creep' | 'offense' | 'transfer';
 
-export type OverrideReason = 'one_off' | 'reimbursed' | 'business' | 'miscategorized';
+export type OverrideReason = 'one_off' | 'gift' | 'reimbursed' | 'business' | 'miscategorized';
 
 export interface ClassifiableTransaction {
   amount: number | string | null;

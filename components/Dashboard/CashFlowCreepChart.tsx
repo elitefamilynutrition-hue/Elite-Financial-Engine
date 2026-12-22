@@ -20,16 +20,16 @@ export default function CashFlowCreepChart({ transactions }: { transactions: any
 
       const amount = Number(t.amount || 0);
 
-      // Plaid maps income/deposits as negative amounts
-      if (amount < 0) {
-        income += Math.abs(amount);
-        return;
-      }
-
       if (t.pending || isExcludedFromBurn(t)) return;
 
       const intent = resolveIntent(t);
       if (intent === 'transfer') return;
+
+      // Plaid maps income/deposits as negative amounts (exclude transfers/reimbursements)
+      if (amount < 0) {
+        income += Math.abs(amount);
+        return;
+      }
 
       if (intent === 'offense') {
         financialOffense += amount;

@@ -11,7 +11,7 @@ import {
 } from '@/lib/analytics/category-buckets';
 
 const INTENTS = new Set<TransactionIntent>(['survival', 'creep', 'offense', 'transfer']);
-const REASONS = new Set<OverrideReason>(['one_off', 'reimbursed', 'business', 'miscategorized']);
+const REASONS = new Set<OverrideReason>(['one_off', 'gift', 'reimbursed', 'business', 'miscategorized']);
 const BUCKET_IDS = new Set<CategoryBucketId>(CATEGORY_BUCKETS.map((b) => b.id));
 
 interface OverrideBody {
@@ -116,11 +116,16 @@ export async function PATCH(
       patch.reimbursement_tx_id = body.reimbursement_tx_id;
     }
 
-    // Defaults: one-off / reimbursed / business exclude from burn; reimbursed → transfer intent.
+    // Defaults: one-off / gift / reimbursed / business exclude from burn; reimbursed → transfer intent.
     const reason = (body.override_reason ?? undefined) as OverrideReason | null | undefined;
     if (body.exclude_from_burn !== undefined) {
       patch.exclude_from_burn = Boolean(body.exclude_from_burn);
-    } else if (reason === 'one_off' || reason === 'reimbursed' || reason === 'business') {
+    } else if (
+      reason === 'one_off' ||
+      reason === 'gift' ||
+      reason === 'reimbursed' ||
+      reason === 'business'
+    ) {
       patch.exclude_from_burn = true;
     }
 

@@ -23,7 +23,11 @@ export async function stampHistoricalSnapshot(userId: string): Promise<StampSnap
 
   const financials = await loadUserFinancials(userId);
   const nw = computeLiveNetWorth(financials.accounts);
-  const manualDebt = sum(financials.manualAccounts.map((account) => account.current_balance));
+  const manualDebt = sum(
+    financials.manualAccounts
+      .filter((a) => (a.status || 'active') !== 'paid_off')
+      .map((account) => account.current_balance)
+  );
   const totalLiabilities = nw.revolvingDebt + manualDebt;
 
   const survival = computeSurvivalFloor({

@@ -30,6 +30,7 @@ import BaselineMatrixSection from '@/components/Dashboard/BaselineMatrixSection'
 import RecentTransactionsPanel from '@/components/Dashboard/RecentTransactionsPanel';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import type { PayoffAdviceResult } from '@/lib/analytics/payoff-advice';
 import { resolveIntent } from '@/lib/analytics/intent';
 import { isSubscriptionActive } from '@/lib/billing/subscription';
 import { LegalFooter } from '@/components/LegalFooter';
@@ -96,6 +97,16 @@ function DashboardContent() {
   const [labAllowed, setLabAllowed] = useState(false);
   const [reauthItems, setReauthItems] = useState<ReauthItem[]>([]);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [manualDebt, setManualDebt] = useState(0);
+  const [payoffAdvice, setPayoffAdvice] = useState<PayoffAdviceResult | null>(null);
+  const [profileSummary, setProfileSummary] = useState({
+    target_emergency_months: 6,
+    current_age: 35,
+    target_retirement_age: 55,
+    marginal_tax_bracket: 24,
+    expected_return_pct: 8,
+  });
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -310,6 +321,18 @@ function DashboardContent() {
       setSavingsRatio(payload.savings_ratio || null);
       setSubscriptionLeaks(Array.isArray(payload.subscription_leaks) ? payload.subscription_leaks : []);
       setFirePayload(payload.fire || null);
+      setManualDebt(Number(payload.net_worth?.manualDebt || 0));
+      setPayoffAdvice(payload.payoff_advice || null);
+      if (payload.profile_summary) {
+        setProfileSummary({
+          target_emergency_months: Number(payload.profile_summary.target_emergency_months || 6),
+          current_age: Number(payload.profile_summary.current_age || 35),
+          target_retirement_age: Number(payload.profile_summary.target_retirement_age || 55),
+          marginal_tax_bracket: Number(payload.profile_summary.marginal_tax_bracket || 24),
+          expected_return_pct: Number(payload.profile_summary.expected_return_pct || 8),
+        });
+      }
+      setRefreshKey((k) => k + 1);
     } catch (error) {
       console.error('Failed to fetch dashboard data:', error);
       setDashboardError(
@@ -409,9 +432,8 @@ function DashboardContent() {
         const errorPayload = await res.json();
         throw new Error(`Database Reject: ${errorPayload.error || res.statusText}`);
       }
-      
-      // Force a hard reload to instantly update the chart and UI with the new data
-      window.location.reload(); 
+
+      await fetchDashboardData();
     } catch (err: any) {
       alert(err.message);
     } finally {
@@ -424,8 +446,9 @@ function DashboardContent() {
   const investmentAccounts = accounts.filter(a => (a.account_type || '').toLowerCase() === 'investment' || (a.account_type || '').toLowerCase() === 'brokerage');
   const liabilityAccounts = accounts.filter(a => (a.account_type || '').toLowerCase() === 'credit' || (a.account_type || '').toLowerCase() === 'loan');
 
-  const { liquidCapital, investmentCapital, revolvingDebt, netWorth: totalNetWorth } =
-    computeLiveNetWorth(accounts);
+  const { liquidCapital, investmentCapital, revolvingDebt } = computeLiveNetWorth(accounts);
+  const totalDebt = revolvingDebt + manualDebt;
+  const totalNetWorth = liquidCapital + investmentCapital - totalDebt;
 
   const toggleAccountExclusion = async (accountId: string, next: boolean) => {
     setExcludeBusyId(accountId);
@@ -820,6 +843,7 @@ function DashboardContent() {
               freshness={freshness}
               pendingCorrelations={survivalCorrelations.length}
               reauthItems={reauthItems}
+              payoffAdvice={payoffAdvice}
               onReauthSuccess={(itemId) => {
                 void handleReauthSuccess(itemId);
               }}
@@ -829,9 +853,10 @@ function DashboardContent() {
                   .getElementById('baseline-matrix')
                   ?.scrollIntoView({ behavior: 'smooth' });
               }}
+              onOpenBalanceSheet={() => setTab('balance-sheet')}
             />
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-              {userId && <NetWorthTrendChart userId={userId} />}
+              {userId && <NetWorthTrendChart userId={userId} refreshKey={refreshKey} />}
               <CashFlowCreepChart transactions={transactions} />
             </div>
             <SurvivalCorrelationPanel
@@ -859,7 +884,10 @@ function DashboardContent() {
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
               <SavingsRatioCard data={savingsRatio} />
               <SubscriptionAuditCard leaks={subscriptionLeaks} />
-              <HouseholdCard onOpenSettings={() => setIsSettingsOpen(true)} />
+              <HouseholdCard
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                refreshKey={refreshKey}
+              />
             </div>
             <WealthMatrixChart fire={firePayload} />
 
@@ -874,7 +902,11 @@ function DashboardContent() {
 
         {currentTab === 'balance-sheet' && (
           <div className="space-y-10">
-            <ManualLiabilityCard />
+            <ManualLiabilityCard
+              onChanged={fetchDashboardData}
+              marginalTaxBracketPct={profileSummary.marginal_tax_bracket}
+              payoffAdvice={payoffAdvice}
+            />
             
             <section className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 border-b border-zinc-800 pb-4">
@@ -955,17 +987,22 @@ function DashboardContent() {
         {currentTab === 'simulator' && (
           <CapitalSimulator
             initialLiquid={liquidCapital}
-            initialDebt={revolvingDebt}
+            initialDebt={totalDebt}
             monthlyBurn={
-              burnTotal != null && burnTotal > 0
-                ? burnTotal
-                : trailingBurn > 0
-                  ? trailingBurn
-                  : 392.08
+              Number(baselineTelemetry?.survival_matrix?.monthly_baseline_burn || 0) > 0
+                ? Number(baselineTelemetry.survival_matrix.monthly_baseline_burn)
+                : burnTotal != null && burnTotal > 0
+                  ? burnTotal
+                  : trailingBurn > 0
+                    ? trailingBurn
+                    : 0
             }
-            emergencyMonths={6}
-            annualGrowthRate={0.08}
-            targetYears={20}
+            emergencyMonths={profileSummary.target_emergency_months}
+            annualGrowthRate={profileSummary.expected_return_pct / 100}
+            targetYears={Math.max(
+              1,
+              profileSummary.target_retirement_age - profileSummary.current_age
+            )}
           />
         )}
 

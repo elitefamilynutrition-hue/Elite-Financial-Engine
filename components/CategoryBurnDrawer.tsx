@@ -249,6 +249,7 @@ export function CategoryBurnDrawer({
                   {(
                     [
                       ['one_off', 'One-off'],
+                      ['gift', 'Gift'],
                       ['reimbursed', 'Reimbursed'],
                       ['business', 'Business'],
                     ] as [OverrideReason, string][]

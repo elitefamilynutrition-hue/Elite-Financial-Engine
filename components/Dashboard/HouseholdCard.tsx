@@ -15,7 +15,13 @@ type Summary = {
   };
 };
 
-export function HouseholdCard({ onOpenSettings }: { onOpenSettings?: () => void }) {
+export function HouseholdCard({
+  onOpenSettings,
+  refreshKey = 0,
+}: {
+  onOpenSettings?: () => void;
+  refreshKey?: number;
+}) {
   const [summaries, setSummaries] = useState<Summary[]>([]);
   const [hint, setHint] = useState<string | null>(null);
 
@@ -40,7 +46,7 @@ export function HouseholdCard({ onOpenSettings }: { onOpenSettings?: () => void 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
   if (summaries.length === 0 && !hint) {
     return (

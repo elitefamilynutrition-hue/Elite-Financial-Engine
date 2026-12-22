@@ -28,6 +28,10 @@ export interface ManualAccount {
   current_balance: number | string | null;
   interest_rate: number | string | null;
   minimum_payment: number | string | null;
+  status?: string | null;
+  paid_off_at?: string | null;
+  freed_monthly_cashflow?: number | string | null;
+  updated_at?: string | null;
 }
 
 export interface TransactionRow {

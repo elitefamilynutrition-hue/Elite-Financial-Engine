@@ -3,6 +3,7 @@
 import React from 'react';
 import { InfoTip } from '@/components/Dashboard/MetricExplain';
 import { PlaidReconnectButton, type ReauthItem } from '@/components/PlaidReconnectButton';
+import type { PayoffAdviceResult } from '@/lib/analytics/payoff-advice';
 
 export interface DashboardFreshness {
   computed_at: string;
@@ -41,9 +42,11 @@ export default function ActionMovesStrip({
   freshness,
   pendingCorrelations,
   reauthItems = [],
+  payoffAdvice,
   onReauthSuccess,
   onOpenSettings,
   onJumpToBaseline,
+  onOpenBalanceSheet,
 }: {
   liquidCapital: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,9 +54,11 @@ export default function ActionMovesStrip({
   freshness: DashboardFreshness | null;
   pendingCorrelations: number;
   reauthItems?: ReauthItem[];
+  payoffAdvice?: PayoffAdviceResult | null;
   onReauthSuccess?: (itemId: string) => void;
   onOpenSettings: () => void;
   onJumpToBaseline: () => void;
+  onOpenBalanceSheet?: () => void;
 }) {
   if (!baselineTelemetry) return null;
 
@@ -286,6 +291,27 @@ export default function ActionMovesStrip({
           </div>
         ))}
       </div>
+
+      {payoffAdvice && payoffAdvice.total_freed_monthly > 0 && payoffAdvice.primary && (
+        <div className="rounded-lg border border-emerald-800/60 bg-emerald-950/25 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-400">
+              Payoff Win · +${Math.round(payoffAdvice.total_freed_monthly).toLocaleString('en-US')}/mo Freed ({payoffAdvice.paid_off_names.join(', ')})
+            </p>
+            <p className="text-xs font-semibold text-zinc-100">{payoffAdvice.primary.title}</p>
+            <p className="text-[11px] text-zinc-400">{payoffAdvice.primary.detail}</p>
+          </div>
+          {onOpenBalanceSheet && (
+            <button
+              type="button"
+              onClick={onOpenBalanceSheet}
+              className="shrink-0 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 underline underline-offset-2 self-start sm:self-center"
+            >
+              View payoffs →
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

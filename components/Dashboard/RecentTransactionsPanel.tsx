@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { formatCategoryLabel } from '@/lib/format/category-label';
-import { resolveIntent, type TransactionIntent } from '@/lib/analytics/intent';
+import { resolveIntent, type OverrideReason, type TransactionIntent } from '@/lib/analytics/intent';
 
 export interface LedgerTransaction {
   id: string;
@@ -64,7 +64,7 @@ export default function RecentTransactionsPanel({
     payload: {
       user_intent_override?: TransactionIntent;
       exclude_from_burn?: boolean;
-      override_reason?: 'one_off' | 'miscategorized';
+      override_reason?: OverrideReason;
       clear?: boolean;
     }
   ) => {
@@ -165,7 +165,9 @@ export default function RecentTransactionsPanel({
                     </td>
                     <td className="p-3.5 font-medium text-zinc-200 max-w-xs truncate">
                       {tx.name}
-                      {tx.exclude_from_burn ? (
+                      {tx.override_reason === 'gift' ? (
+                        <span className="ml-2 text-[10px] text-pink-400">gift · excluded</span>
+                      ) : tx.exclude_from_burn ? (
                         <span className="ml-2 text-[10px] text-amber-500">excluded</span>
                       ) : null}
                     </td>
@@ -200,6 +202,19 @@ export default function RecentTransactionsPanel({
                             {target}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void applyOverride(tx.id, {
+                              exclude_from_burn: true,
+                              override_reason: 'gift',
+                            })
+                          }
+                          className="text-[10px] px-1.5 py-0.5 rounded border border-pink-800/60 text-pink-300/90 hover:border-pink-500 disabled:opacity-30"
+                        >
+                          Gift
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy}

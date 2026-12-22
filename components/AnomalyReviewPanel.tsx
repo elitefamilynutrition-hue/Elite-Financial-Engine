@@ -96,6 +96,18 @@ export function AnomalyReviewPanel({ anomalies, onResolved, onAskAi }: AnomalyRe
                   disabled={busy}
                   onClick={() =>
                     apply(a.id, {
+                      override_reason: 'gift',
+                      exclude_from_burn: true,
+                    })
+                  }
+                  className="text-[10px] px-2 py-1 rounded border border-pink-700/50 text-pink-300 hover:bg-pink-950/40 disabled:opacity-40"
+                >
+                  Gift
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    apply(a.id, {
                       override_reason: 'reimbursed',
                       exclude_from_burn: true,
                       user_intent_override: 'transfer',
@@ -116,7 +128,20 @@ export function AnomalyReviewPanel({ anomalies, onResolved, onAskAi }: AnomalyRe
                   }
                   className="text-[10px] px-2 py-1 rounded border border-emerald-700/50 text-emerald-300 hover:bg-emerald-950 disabled:opacity-40"
                 >
-                  Expected (keep)
+                  Expected (Survival)
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    apply(a.id, {
+                      override_reason: 'miscategorized',
+                      exclude_from_burn: false,
+                      user_intent_override: 'creep',
+                    })
+                  }
+                  className="text-[10px] px-2 py-1 rounded border border-amber-700/50 text-amber-300 hover:bg-amber-950/40 disabled:opacity-40"
+                >
+                  Expected (Lifestyle)
                 </button>
                 {onAskAi && (
                   <button

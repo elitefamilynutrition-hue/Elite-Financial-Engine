@@ -12,6 +12,7 @@ import { aggregateCategoryBurn, detectAnomalies } from '@/lib/analytics/burn-agg
 import { computeSavingsRatio, detectSubscriptionLeaks } from '@/lib/analytics/savings-leak';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 import { computeFireProjection } from '@/lib/analytics/fire-projection';
+import { computePayoffAdvice } from '@/lib/analytics/payoff-advice';
 import {
   summarizeBurnContributors,
   summarizeSurvivalContributors,
@@ -133,6 +134,44 @@ export async function GET() {
     const savings = computeSavingsRatio(recentTx as never, 30);
     const leaks = detectSubscriptionLeaks(recentTx as never, 120);
     const nw = computeLiveNetWorth(financials.accounts);
+    const activeManualDebts = financials.manualAccounts.filter(
+      (a) => (a.status || 'active') !== 'paid_off' && Number(a.current_balance || 0) > 0
+    );
+    const paidOffManualDebts = financials.manualAccounts.filter(
+      (a) => a.status === 'paid_off'
+    );
+    const manualDebtTotal = activeManualDebts.reduce(
+      (sum, a) => sum + Number(a.current_balance || 0),
+      0
+    );
+    const totalDebt = nw.revolvingDebt + manualDebtTotal;
+    const totalNetWorth = nw.liquidCapital + nw.investmentCapital - totalDebt;
+
+    const currentAge = Number(financials.profile?.current_age || 35);
+    const targetRetirementAge = Number(financials.profile?.target_retirement_age || 55);
+    const yearsToRetirement = Math.max(1, targetRetirementAge - currentAge);
+
+    const payoffAdvice = computePayoffAdvice({
+      paidOffAccounts: paidOffManualDebts.map((a) => ({
+        id: a.id,
+        account_name: a.account_name,
+        freed_monthly_cashflow: Number(a.freed_monthly_cashflow ?? a.minimum_payment ?? 0),
+        paid_off_at: a.paid_off_at ?? null,
+      })),
+      activeDebts: activeManualDebts.map((a) => ({
+        id: a.id,
+        account_name: a.account_name,
+        current_balance: Number(a.current_balance || 0),
+        interest_rate: Number(a.interest_rate || 0),
+        minimum_payment: Number(a.minimum_payment || 0),
+      })),
+      liquidCapital: nw.liquidCapital,
+      survivalFloor: survival.survival_floor,
+      wealthQuotaRemainingMonthly: quota.remaining_monthly,
+      yearsToRetirement,
+      expectedReturnPct: 8,
+    });
+
     const survivalBreakdown = summarizeSurvivalContributors(financials.transactions as never, {
       sinkingFunds: financials.sinkingFunds,
     });
@@ -147,13 +186,13 @@ export async function GET() {
     );
 
     const fire = computeFireProjection({
-      currentNetWorth: nw.netWorth,
+      currentNetWorth: totalNetWorth,
       investedCapital: nw.investmentCapital,
       monthlyBurn: survival.monthly_burn_rate,
       safeWithdrawalRatePct: Number(financials.profile?.safe_withdrawal_rate || 4),
       inflationPct: Number(financials.profile?.expected_inflation_rate || 3),
-      currentAge: Number(financials.profile?.current_age || 35),
-      targetRetirementAge: Number(financials.profile?.target_retirement_age || 55),
+      currentAge,
+      targetRetirementAge,
       annualContribution,
       useRealReturns: false,
     });
@@ -216,12 +255,26 @@ export async function GET() {
         swr_pct: Number(financials.profile?.safe_withdrawal_rate || 4),
         inflation_pct: Number(financials.profile?.expected_inflation_rate || 3),
         annual_contribution: annualContribution,
-        current_age: Number(financials.profile?.current_age || 35),
-        target_retirement_age: Number(financials.profile?.target_retirement_age || 55),
-        current_nw: nw.netWorth,
+        current_age: currentAge,
+        target_retirement_age: targetRetirementAge,
+        current_nw: totalNetWorth,
         invested_capital: nw.investmentCapital,
       },
-      net_worth: nw,
+      net_worth: {
+        ...nw,
+        manualDebt: manualDebtTotal,
+        totalDebt,
+        netWorth: totalNetWorth,
+      },
+      manual_accounts: financials.manualAccounts,
+      payoff_advice: payoffAdvice,
+      profile_summary: {
+        target_emergency_months: Number(financials.profile?.target_emergency_months || 6),
+        current_age: currentAge,
+        target_retirement_age: targetRetirementAge,
+        marginal_tax_bracket: Number(financials.profile?.marginal_tax_bracket || 24),
+        expected_return_pct: 8,
+      },
       telemetry: {
         wealth_quota: {
           gross_target: quota.target_annual,
