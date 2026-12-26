@@ -5,6 +5,8 @@ import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { checkRateLimit, rateLimitResponse } from '@/lib/http/rate-limit';
 import { requireActiveSubscription } from '@/lib/auth/require-entitlement';
 import { toErrorResponse } from '@/lib/http/api-error';
+import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import { liveManualDebtTotal } from '@/lib/analytics/manual-loan';
 
 export async function POST() {
   try {
@@ -81,13 +83,7 @@ export async function POST() {
       .order('due_date', { ascending: true });
 
     // 3. Pre-Aggregate Live Telemetry
-    const liquidCapital = accounts
-      .filter((a) => a.account_type.toLowerCase() === 'depository')
-      .reduce((sum, a) => sum + Number(a.current_balance || 0), 0);
-
-    const revolvingDebt = accounts
-      .filter((a) => a.account_type.toLowerCase() === 'credit')
-      .reduce((sum, a) => sum + Number(a.current_balance || 0), 0);
+    const { liquidCapital, revolvingDebt } = computeLiveNetWorth(accounts || []);
 
     const netLiquidity = liquidCapital - revolvingDebt;
 

@@ -4,6 +4,7 @@ import React from 'react';
 import { InfoTip } from '@/components/Dashboard/MetricExplain';
 import { PlaidReconnectButton, type ReauthItem } from '@/components/PlaidReconnectButton';
 import type { PayoffAdviceResult } from '@/lib/analytics/payoff-advice';
+import type { LoanPaymentPrompt } from '@/lib/analytics/manual-loan';
 
 export interface DashboardFreshness {
   computed_at: string;
@@ -43,6 +44,7 @@ export default function ActionMovesStrip({
   pendingCorrelations,
   reauthItems = [],
   payoffAdvice,
+  loanPaymentPrompts = [],
   onReauthSuccess,
   onOpenSettings,
   onJumpToBaseline,
@@ -55,6 +57,7 @@ export default function ActionMovesStrip({
   pendingCorrelations: number;
   reauthItems?: ReauthItem[];
   payoffAdvice?: PayoffAdviceResult | null;
+  loanPaymentPrompts?: LoanPaymentPrompt[];
   onReauthSuccess?: (itemId: string) => void;
   onOpenSettings: () => void;
   onJumpToBaseline: () => void;
@@ -63,6 +66,32 @@ export default function ActionMovesStrip({
   if (!baselineTelemetry) return null;
 
   const moves: ActionMove[] = [];
+  const openLoanPrompts = loanPaymentPrompts.filter((prompt) =>
+    ['needs_due_day', 'due', 'overdue'].includes(prompt.status)
+  );
+  if (openLoanPrompts.length > 0) {
+    const first = openLoanPrompts[0];
+    moves.push({
+      id: 'loan-verify',
+      kicker: 'Loan payment',
+      infoTitle: 'Offline loan verification',
+      infoBody:
+        'On the due day we look for the checking debit that matches this installment, then ask you to confirm it posted so the live balance and payoff tracker stay honest.',
+      title:
+        first.status === 'needs_due_day'
+          ? `Set the due day for ${first.account_name}`
+          : `Verify ${first.account_name} payment`,
+      detail:
+        first.status === 'needs_due_day'
+          ? 'Add the monthly due day and payment amount so we can match the debit and keep daily interest current.'
+          : first.match
+            ? `A $${first.match.amount.toFixed(0)} debit to ${first.match.label} posted on ${first.match.date}. Confirm it paid this loan.`
+            : `$${first.payment_amount.toFixed(0)} was due ${first.due_date}. Confirm the payment or snooze until tomorrow.`,
+      tone: first.status === 'overdue' ? 'warn' : 'info',
+      ctaLabel: 'Open balance sheet',
+      onCta: onOpenBalanceSheet,
+    });
+  }
 
   // Move 1: Survival Floor
   const floor = Number(baselineTelemetry.survival_matrix?.required_emergency_floor || 0);
@@ -258,7 +287,7 @@ export default function ActionMovesStrip({
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className={`grid grid-cols-1 gap-4 ${moves.length > 3 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3'}`}>
         {moves.map((m, idx) => (
           <div
             key={m.id}

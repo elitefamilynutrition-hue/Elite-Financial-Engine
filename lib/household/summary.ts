@@ -78,9 +78,7 @@ export async function loadHouseholdSummariesForUser(userId: string): Promise<Hou
     const memberIds = memberInfos.map((x) => x.user_id);
     const { data: accounts, error: accErr } = await supabase
       .from('financial_accounts')
-      .select(
-        'current_balance, account_type, account_subtype, exclude_from_net_worth, user_id'
-      )
+      .select('*')
       .in('user_id', memberIds);
     if (accErr) throw accErr;
 
@@ -97,7 +95,9 @@ export async function loadHouseholdSummariesForUser(userId: string): Promise<Hou
         investment_capital: nw.investmentCapital,
         revolving_debt: nw.revolvingDebt,
         net_worth: nw.netWorth,
-        accounts_counted: (accounts || []).filter((a) => !a.exclude_from_net_worth).length,
+        accounts_counted: (accounts || []).filter(
+          (a) => !a.exclude_from_net_worth && (a.status || 'active') !== 'paid_off'
+        ).length,
       },
     });
   }

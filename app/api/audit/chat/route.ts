@@ -4,6 +4,8 @@ import { GoogleGenAI } from '@google/genai';
 import { checkRateLimit, rateLimitResponse } from '@/lib/http/rate-limit';
 import { requireActiveSubscription } from '@/lib/auth/require-entitlement';
 import { toErrorResponse } from '@/lib/http/api-error';
+import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import { liveManualDebtTotal } from '@/lib/analytics/manual-loan';
 
 const MAX_CHAT_HISTORY = 40;
 
@@ -49,15 +51,9 @@ export async function POST(request: Request) {
     const sinkingFunds = sinkingRes.data || [];
 
     // 3. Compute baseline metrics securely on the server
-    const totalLiquid = accounts
-      .filter((a: any) => a.account_type === 'depository')
-      .reduce((sum: number, a: any) => sum + Number(a.current_balance), 0);
+    const { liquidCapital: totalLiquid, revolvingDebt } = computeLiveNetWorth(accounts);
 
-    const revolvingDebt = accounts
-      .filter((a: any) => a.account_type === 'credit')
-      .reduce((sum: number, a: any) => sum + Number(a.current_balance), 0);
-
-    const totalManualDebt = manualAccounts.reduce((sum: number, a: any) => sum + Number(a.current_balance), 0);
+    const totalManualDebt = liveManualDebtTotal(manualAccounts);
 
     const systemPrompt = `
 You are the Elite Capital Engine Audit Sparring Partner—built on math-first wealth architecture. 

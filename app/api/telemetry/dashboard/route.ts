@@ -14,6 +14,11 @@ import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
 import { computeFireProjection } from '@/lib/analytics/fire-projection';
 import { computePayoffAdvice } from '@/lib/analytics/payoff-advice';
 import {
+  accrueManualLoan,
+  buildLoanPaymentPrompts,
+  liveManualDebtTotal,
+} from '@/lib/analytics/manual-loan';
+import {
   summarizeBurnContributors,
   summarizeSurvivalContributors,
 } from '@/lib/analytics/spend-breakdown';
@@ -135,15 +140,17 @@ export async function GET() {
     const leaks = detectSubscriptionLeaks(recentTx as never, 120);
     const nw = computeLiveNetWorth(financials.accounts);
     const activeManualDebts = financials.manualAccounts.filter(
-      (a) => (a.status || 'active') !== 'paid_off' && Number(a.current_balance || 0) > 0
+      (a) =>
+        (a.status || 'active') !== 'paid_off' && accrueManualLoan(a).live_balance > 0
     );
     const paidOffManualDebts = financials.manualAccounts.filter(
       (a) => a.status === 'paid_off'
     );
-    const manualDebtTotal = activeManualDebts.reduce(
-      (sum, a) => sum + Number(a.current_balance || 0),
-      0
-    );
+    const paidOffLinkedDebts = financials.accounts.filter((a) => {
+      const type = (a.account_type || '').toLowerCase();
+      return (type === 'credit' || type === 'loan') && (a.status || 'active') === 'paid_off';
+    });
+    const manualDebtTotal = liveManualDebtTotal(financials.manualAccounts);
     const totalDebt = nw.revolvingDebt + manualDebtTotal;
     const totalNetWorth = nw.liquidCapital + nw.investmentCapital - totalDebt;
 
@@ -152,16 +159,24 @@ export async function GET() {
     const yearsToRetirement = Math.max(1, targetRetirementAge - currentAge);
 
     const payoffAdvice = computePayoffAdvice({
-      paidOffAccounts: paidOffManualDebts.map((a) => ({
-        id: a.id,
-        account_name: a.account_name,
-        freed_monthly_cashflow: Number(a.freed_monthly_cashflow ?? a.minimum_payment ?? 0),
-        paid_off_at: a.paid_off_at ?? null,
-      })),
+      paidOffAccounts: [
+        ...paidOffManualDebts.map((a) => ({
+          id: a.id,
+          account_name: a.account_name,
+          freed_monthly_cashflow: Number(a.freed_monthly_cashflow ?? a.minimum_payment ?? 0),
+          paid_off_at: a.paid_off_at ?? null,
+        })),
+        ...paidOffLinkedDebts.map((a) => ({
+          id: a.id,
+          account_name: a.custom_name || a.account_name,
+          freed_monthly_cashflow: Number(a.freed_monthly_cashflow || 0),
+          paid_off_at: a.paid_off_at ?? null,
+        })),
+      ],
       activeDebts: activeManualDebts.map((a) => ({
         id: a.id,
         account_name: a.account_name,
-        current_balance: Number(a.current_balance || 0),
+        current_balance: accrueManualLoan(a).live_balance,
         interest_rate: Number(a.interest_rate || 0),
         minimum_payment: Number(a.minimum_payment || 0),
       })),
@@ -267,6 +282,10 @@ export async function GET() {
         netWorth: totalNetWorth,
       },
       manual_accounts: financials.manualAccounts,
+      loan_payment_prompts: buildLoanPaymentPrompts(
+        financials.manualAccounts,
+        recentTx as never
+      ),
       payoff_advice: payoffAdvice,
       profile_summary: {
         target_emergency_months: Number(financials.profile?.target_emergency_months || 6),

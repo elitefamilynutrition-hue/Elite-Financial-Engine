@@ -5,6 +5,12 @@ import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { encryptToken } from '@/lib/crypto';
 import { requireActiveSubscription } from '@/lib/auth/require-entitlement';
 import { toErrorResponse } from '@/lib/http/api-error';
+import {
+  carriedPaidOffAccountIds,
+  loadPaidOffAccountRefs,
+  preservePaidOffOnUpsert,
+  stampCarriedPaidOffAccounts,
+} from '@/lib/plaid/paid-off-accounts';
 
 export async function POST(req: Request) {
   try {
@@ -57,7 +63,8 @@ export async function POST(req: Request) {
       access_token: accessToken,
     });
 
-    const accounts = accountsRes.data.accounts.map((acc) => ({
+    const paidOff = await loadPaidOffAccountRefs(supabaseService, user.id);
+    const rawAccounts = accountsRes.data.accounts.map((acc) => ({
       user_id: user.id,
       plaid_account_id: acc.account_id,
       account_name: acc.name,
@@ -68,6 +75,7 @@ export async function POST(req: Request) {
       currency_code: acc.balances.iso_currency_code || 'USD',
       updated_at: new Date().toISOString(),
     }));
+    const accounts = await preservePaidOffOnUpsert(supabaseService, user.id, rawAccounts);
 
     const { error: accError } = await supabaseService
       .from('financial_accounts')
@@ -77,6 +85,12 @@ export async function POST(req: Request) {
       console.error('Error saving accounts:', accError);
       throw accError;
     }
+
+    await stampCarriedPaidOffAccounts(
+      supabaseService,
+      user.id,
+      carriedPaidOffAccountIds(accounts, paidOff)
+    );
 
     return NextResponse.json({ status: 'SUCCESS', item_id: itemId });
   } catch (error: unknown) {

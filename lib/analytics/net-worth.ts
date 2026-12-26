@@ -6,15 +6,20 @@ export interface NwAccount {
   account_type?: string | null;
   current_balance?: number | string | null;
   exclude_from_net_worth?: boolean | null;
+  status?: string | null;
 }
 
 export function isExcludedFromNetWorth(account: NwAccount): boolean {
   return Boolean(account.exclude_from_net_worth);
 }
 
+export function isPaidOffAccount(account: NwAccount): boolean {
+  return (account.status || 'active').toLowerCase() === 'paid_off';
+}
+
 /** Accounts that count toward NW / snapshots / Command Center totals. */
 export function operationalAccounts<T extends NwAccount>(accounts: T[]): T[] {
-  return accounts.filter((a) => !isExcludedFromNetWorth(a));
+  return accounts.filter((a) => !isExcludedFromNetWorth(a) && !isPaidOffAccount(a));
 }
 
 export function sumByType(

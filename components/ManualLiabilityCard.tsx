@@ -3,6 +3,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createBrowserSupabaseClient } from '@/lib/supabase-browser';
 import type { PayoffAdviceResult } from '@/lib/analytics/payoff-advice';
+import {
+  accrueManualLoan,
+  buildLoanPaymentPrompts,
+  lastMatchedPayment,
+  suggestDueDayFromHistory,
+  type LoanPaymentTx,
+} from '@/lib/analytics/manual-loan';
 
 interface ManualAccount {
   id: string;
@@ -11,22 +18,30 @@ interface ManualAccount {
   current_balance: number;
   interest_rate: number;
   minimum_payment: number;
+  due_date_day?: number | null;
   status?: string | null;
   paid_off_at?: string | null;
   freed_monthly_cashflow?: number | null;
+  balance_as_of?: string | null;
+  last_payment_on?: string | null;
+  last_verified_cycle?: string | null;
+  payment_prompt_snoozed_until?: string | null;
   updated_at: string;
+  created_at?: string | null;
 }
 
 interface ManualLiabilityCardProps {
   onChanged?: () => void;
   marginalTaxBracketPct?: number;
   payoffAdvice?: PayoffAdviceResult | null;
+  transactions?: LoanPaymentTx[];
 }
 
 export function ManualLiabilityCard({
   onChanged,
   marginalTaxBracketPct = 24,
   payoffAdvice,
+  transactions = [],
 }: ManualLiabilityCardProps) {
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
   const [accounts, setAccounts] = useState<ManualAccount[]>([]);
@@ -42,6 +57,15 @@ export function ManualLiabilityCard({
     current_balance: '',
     interest_rate: '',
     minimum_payment: '',
+    due_date_day: '',
+  });
+
+  const [editTarget, setEditTarget] = useState<ManualAccount | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    due_date_day: '',
+    minimum_payment: '',
+    interest_rate: '',
+    current_balance: '',
   });
 
   // Payment Modal State
@@ -64,17 +88,7 @@ export function ManualLiabilityCard({
 
   const taxDragRate = Math.min(0.6, Math.max(0, Number(marginalTaxBracketPct || 24) / 100));
 
-  const calculateLiveBalance = (account: ManualAccount) => {
-    if ((account.status || 'active') === 'paid_off' || Number(account.current_balance) <= 0) {
-      return 0;
-    }
-    const lastUpdate = new Date(account.updated_at).getTime();
-    const now = Date.now();
-    const daysElapsed = Math.max(0, (now - lastUpdate) / (1000 * 3600 * 24));
-    const dailyRate = Number(account.interest_rate || 0) / 100 / 365;
-    const accruedInterest = Number(account.current_balance) * dailyRate * daysElapsed;
-    return Number(account.current_balance) + accruedInterest;
-  };
+  const calculateLiveBalance = (account: ManualAccount) => accrueManualLoan(account).live_balance;
 
   const generateSchedule = (account: ManualAccount) => {
     let balance = calculateLiveBalance(account);
@@ -131,6 +145,7 @@ export function ManualLiabilityCard({
           current_balance: Number(newAccount.current_balance),
           interest_rate: Number(newAccount.interest_rate || 0),
           minimum_payment: Number(newAccount.minimum_payment || 0),
+          due_date_day: Number(newAccount.due_date_day),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -143,6 +158,7 @@ export function ManualLiabilityCard({
         current_balance: '',
         interest_rate: '',
         minimum_payment: '',
+        due_date_day: '',
       });
       await fetchManualAccounts();
       onChanged?.();
@@ -157,27 +173,19 @@ export function ManualLiabilityCard({
     setBusyId(selectedAccount.id);
     try {
       const amountNum = Number(paymentAmount);
-      const liveBalance = calculateLiveBalance(selectedAccount);
-      const newBalance = Math.max(0, liveBalance - amountNum);
 
       const res = await fetch(`/api/manual-accounts/${selectedAccount.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: newBalance <= 0 ? 'mark_paid_off' : 'update',
-          current_balance: newBalance,
+          action: 'log_payment',
+          amount: amountNum,
+          payment_type: paymentType,
           freed_monthly_cashflow: Number(selectedAccount.minimum_payment || 0),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to update balance');
-
-      await supabase.from('manual_account_transactions').insert({
-        manual_account_id: selectedAccount.id,
-        transaction_date: new Date().toISOString(),
-        amount: amountNum,
-        transaction_type: paymentType === 'principal' ? 'lump_sum_strike' : 'standard_payment',
-      });
 
       setIsPaymentModalOpen(false);
       setPaymentAmount('');
@@ -235,12 +243,40 @@ export function ManualLiabilityCard({
     }
   };
 
+  const paymentPrompts = useMemo(
+    () => buildLoanPaymentPrompts(accounts, transactions),
+    [accounts, transactions]
+  );
+  const openPrompts = paymentPrompts.filter((prompt) =>
+    ['needs_due_day', 'due', 'overdue'].includes(prompt.status)
+  );
+
   const activeAccounts = accounts.filter(
-    (a) => (a.status || 'active') !== 'paid_off' && Number(a.current_balance || 0) > 0
+    (a) => (a.status || 'active') !== 'paid_off' && accrueManualLoan(a).live_balance > 0
   );
   const paidOffAccounts = accounts.filter(
-    (a) => a.status === 'paid_off' || Number(a.current_balance || 0) <= 0
+    (a) => a.status === 'paid_off' || accrueManualLoan(a).live_balance <= 0
   );
+
+  const patchAccount = async (id: string, body: Record<string, unknown>) => {
+    setActionError(null);
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/manual-accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to update liability');
+      await fetchManualAccounts();
+      onChanged?.();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update liability');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <section className="space-y-4">
@@ -248,7 +284,7 @@ export function ManualLiabilityCard({
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Offline Liabilities &amp; Payoffs</h2>
           <p className="text-xs text-zinc-500">
-            Synced directly into Net Worth, FIRE, War Room, and Freed Cash Flow advice.
+            Daily interest accrues from the last confirmed balance. On the due day we match the checking debit and ask you to verify it.
           </p>
         </div>
         <button
@@ -262,6 +298,99 @@ export function ManualLiabilityCard({
       {actionError && (
         <div className="rounded-lg border border-rose-800/60 bg-rose-950/30 px-4 py-2 text-xs text-rose-200">
           {actionError}
+        </div>
+      )}
+
+      {openPrompts.length > 0 && (
+        <div className="space-y-3">
+          {openPrompts.map((prompt) => {
+            const account = accounts.find((a) => a.id === prompt.account_id);
+            const suggestedDay = account
+              ? suggestDueDayFromHistory(account, transactions)
+              : null;
+            const lastMatch = account ? lastMatchedPayment(account, transactions) : null;
+            return (
+              <div
+                key={prompt.account_id}
+                className="rounded-xl border border-amber-800/60 bg-amber-950/20 p-4 space-y-3"
+              >
+                <div>
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-amber-400">
+                    {prompt.status === 'needs_due_day'
+                      ? 'Set monthly due day'
+                      : prompt.status === 'overdue'
+                        ? 'Payment verification overdue'
+                        : 'Payment due — please verify'}
+                  </p>
+                  <p className="text-sm font-semibold text-white mt-0.5">{prompt.account_name}</p>
+                  {prompt.status === 'needs_due_day' ? (
+                    <p className="text-xs text-zinc-400 mt-1">
+                      Tell us the day this installment is due and confirm the ${prompt.payment_amount.toFixed(0)} payment.
+                      {suggestedDay
+                        ? ` We usually see this debit around day ${suggestedDay}.`
+                        : lastMatch
+                          ? ` Last matching debit: $${lastMatch.amount.toFixed(2)} on ${lastMatch.date}.`
+                          : ''}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-zinc-400 mt-1">
+                      ${prompt.payment_amount.toFixed(2)} was due {prompt.due_date}.
+                      {prompt.match
+                        ? ` We found a $${prompt.match.amount.toFixed(2)} debit to ${prompt.match.label} on ${prompt.match.date}. Confirm it paid this loan.`
+                        : ' No matching checking debit yet. Confirm if you paid it another way, or snooze until tomorrow.'}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {prompt.status === 'needs_due_day' && account ? (
+                    <button
+                      type="button"
+                      disabled={busyId === prompt.account_id}
+                      onClick={() => {
+                        setEditTarget(account);
+                        setEditDraft({
+                          due_date_day: String(suggestedDay || ''),
+                          minimum_payment: String(account.minimum_payment || ''),
+                          interest_rate: String(account.interest_rate || ''),
+                          current_balance: String(account.current_balance || ''),
+                        });
+                      }}
+                      className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold py-1.5 px-3 rounded transition"
+                    >
+                      Set due day
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyId === prompt.account_id}
+                        onClick={() =>
+                          void patchAccount(prompt.account_id, {
+                            action: 'verify_payment',
+                            amount: prompt.match?.amount || prompt.payment_amount,
+                            matched_transaction_id: prompt.match?.transaction_id || null,
+                          })
+                        }
+                        className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold py-1.5 px-3 rounded transition"
+                      >
+                        {prompt.match ? 'Yes, that debit paid it' : 'Yes, I paid it'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === prompt.account_id}
+                        onClick={() =>
+                          void patchAccount(prompt.account_id, { action: 'snooze_payment' })
+                        }
+                        className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold py-1.5 px-3 rounded transition"
+                      >
+                        Not yet
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -303,7 +432,9 @@ export function ManualLiabilityCard({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {activeAccounts.map((acc) => {
-            const liveBalance = calculateLiveBalance(acc);
+            const accrued = accrueManualLoan(acc);
+            const liveBalance = accrued.live_balance;
+            const lastMatch = lastMatchedPayment(acc, transactions);
             const grossInput = lumpSumById[acc.id] || '';
             const lumpSumValue = Number(grossInput);
             const netLumpSum = lumpSumValue * (1 - taxDragRate);
@@ -326,6 +457,21 @@ export function ManualLiabilityCard({
                     <div className="font-bold text-xl text-white">{acc.account_name}</div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
+                    <button
+                      onClick={() => {
+                        setEditTarget(acc);
+                        setEditDraft({
+                          due_date_day: String(acc.due_date_day || ''),
+                          minimum_payment: String(acc.minimum_payment || ''),
+                          interest_rate: String(acc.interest_rate || ''),
+                          current_balance: String(acc.current_balance || ''),
+                        });
+                      }}
+                      disabled={isBusy}
+                      className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 text-xs font-semibold py-1.5 px-2.5 rounded transition"
+                    >
+                      Edit
+                    </button>
                     <button
                       onClick={() => generateSchedule(acc)}
                       disabled={isBusy}
@@ -363,7 +509,7 @@ export function ManualLiabilityCard({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4 border-y border-zinc-800 py-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-y border-zinc-800 py-4">
                   <div>
                     <div className="text-xs text-zinc-500 font-mono uppercase">Live Balance</div>
                     <div className="text-xl font-bold text-rose-400">
@@ -373,18 +519,44 @@ export function ManualLiabilityCard({
                         maximumFractionDigits: 2,
                       })}
                     </div>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      Principal ${accrued.principal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      {accrued.days_accrued > 0
+                        ? ` + $${accrued.accrued_interest.toFixed(2)} interest`
+                        : ''}
+                    </p>
                   </div>
                   <div>
-                    <div className="text-xs text-zinc-500 font-mono uppercase">Interest Rate</div>
-                    <div className="text-xl font-bold text-zinc-200">
-                      {Number(acc.interest_rate || 0).toFixed(2)}%
+                    <div className="text-xs text-zinc-500 font-mono uppercase">Daily Interest</div>
+                    <div className="text-xl font-bold text-amber-300">
+                      ${accrued.daily_interest.toFixed(2)}
                     </div>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      {Number(acc.interest_rate || 0).toFixed(2)}% APR · {accrued.days_accrued}d since last confirm
+                    </p>
                   </div>
                   <div>
                     <div className="text-xs text-zinc-500 font-mono uppercase">Min. Payment</div>
                     <div className="text-xl font-bold text-zinc-200">
                       ${Number(acc.minimum_payment || 0).toFixed(2)}
                     </div>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      {acc.due_date_day
+                        ? `Due day ${acc.due_date_day}`
+                        : 'Due day not set'}
+                      {acc.last_payment_on ? ` · last paid ${acc.last_payment_on}` : ''}
+                    </p>
+                  </div>
+                  <div>
+                    <div className="text-xs text-zinc-500 font-mono uppercase">Last Debit Match</div>
+                    <div className="text-sm font-semibold text-zinc-200 mt-1">
+                      {lastMatch
+                        ? `$${lastMatch.amount.toFixed(2)} · ${lastMatch.date}`
+                        : 'No recent match'}
+                    </div>
+                    <p className="text-[10px] text-zinc-500 mt-1 truncate">
+                      {lastMatch?.label || 'We will watch checking for this payment.'}
+                    </p>
                   </div>
                 </div>
 
@@ -673,6 +845,25 @@ export function ManualLiabilityCard({
                   />
                 </div>
               </div>
+              <div>
+                <label className="block text-xs font-mono uppercase text-zinc-500 mb-1.5">
+                  Due Day of Month
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="e.g. 30"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded py-2 px-3 text-white focus:outline-none focus:border-indigo-500"
+                  value={newAccount.due_date_day}
+                  onChange={(e) =>
+                    setNewAccount({ ...newAccount, due_date_day: e.target.value })
+                  }
+                />
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  On this day we look for the checking debit and ask you to confirm the payment posted.
+                </p>
+              </div>
             </div>
 
             <div className="flex gap-3 justify-end pt-2">
@@ -684,10 +875,95 @@ export function ManualLiabilityCard({
               </button>
               <button
                 onClick={() => void handleAddAccount()}
-                disabled={!newAccount.account_name || !newAccount.current_balance}
+                disabled={
+                  !newAccount.account_name ||
+                  !newAccount.current_balance ||
+                  !newAccount.minimum_payment ||
+                  !newAccount.due_date_day
+                }
                 className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-5 py-2 text-sm font-semibold rounded transition"
               >
                 Save Liability
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editTarget && (
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 w-full max-w-md space-y-5 shadow-2xl">
+            <div>
+              <h3 className="text-xl font-bold text-white">Edit {editTarget.account_name}</h3>
+              <p className="text-sm text-zinc-400">
+                Due day and payment amount drive the monthly verification prompt. Updating the balance resets daily interest from today.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-mono uppercase text-zinc-500 mb-1.5">Due Day</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded py-2 px-3 text-white focus:outline-none focus:border-indigo-500"
+                  value={editDraft.due_date_day}
+                  onChange={(e) => setEditDraft({ ...editDraft, due_date_day: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-mono uppercase text-zinc-500 mb-1.5">Payment</label>
+                <input
+                  type="number"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded py-2 px-3 text-white focus:outline-none focus:border-indigo-500"
+                  value={editDraft.minimum_payment}
+                  onChange={(e) => setEditDraft({ ...editDraft, minimum_payment: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-mono uppercase text-zinc-500 mb-1.5">APR %</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded py-2 px-3 text-white focus:outline-none focus:border-indigo-500"
+                  value={editDraft.interest_rate}
+                  onChange={(e) => setEditDraft({ ...editDraft, interest_rate: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-mono uppercase text-zinc-500 mb-1.5">Confirmed Balance</label>
+                <input
+                  type="number"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded py-2 px-3 text-white focus:outline-none focus:border-indigo-500"
+                  value={editDraft.current_balance}
+                  onChange={(e) => setEditDraft({ ...editDraft, current_balance: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="flex gap-3 justify-end pt-2">
+              <button
+                onClick={() => setEditTarget(null)}
+                className="px-4 py-2 text-sm font-semibold text-zinc-400 hover:text-white transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  const body: Record<string, unknown> = {
+                    action: 'update',
+                    due_date_day: Number(editDraft.due_date_day),
+                    minimum_payment: Number(editDraft.minimum_payment),
+                    interest_rate: Number(editDraft.interest_rate),
+                  };
+                  if (Number(editDraft.current_balance) !== Number(editTarget.current_balance)) {
+                    body.current_balance = Number(editDraft.current_balance);
+                  }
+                  void patchAccount(editTarget.id, body).then(() => setEditTarget(null));
+                }}
+                disabled={!editDraft.due_date_day || busyId === editTarget.id}
+                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white px-5 py-2 text-sm font-semibold rounded transition"
+              >
+                Save
               </button>
             </div>
           </div>

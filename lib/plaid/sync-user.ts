@@ -4,6 +4,12 @@ import { decryptToken } from '@/lib/crypto';
 import { classifyPlaidTransaction, toCategoryString } from '@/lib/plaid/classify';
 import { syncInvestmentTransactions } from '@/lib/plaid/investments';
 import { syncInvestmentHoldings } from '@/lib/plaid/holdings';
+import {
+  carriedPaidOffAccountIds,
+  loadPaidOffAccountRefs,
+  preservePaidOffOnUpsert,
+  stampCarriedPaidOffAccounts,
+} from '@/lib/plaid/paid-off-accounts';
 
 export interface SyncItemReauth {
   item_id: string;
@@ -81,17 +87,18 @@ export async function syncUserTransactions(
         const accRes = await plaidClient.accountsGet({ access_token: accessToken });
         const activeAccountIds = accRes.data.accounts.map((acc) => acc.account_id);
         const accountNames = accRes.data.accounts.map((acc) => acc.name);
+        const paidOff = await loadPaidOffAccountRefs(supabase, item.user_id);
 
         if (accountNames.length > 0) {
           await supabase
             .from('financial_accounts')
             .delete()
             .eq('user_id', item.user_id)
+            .neq('status', 'paid_off')
             .in('account_name', accountNames)
             .not('plaid_account_id', 'in', `(${activeAccountIds.map((id) => `"${id}"`).join(',')})`);
         }
-
-        const accountsPayload = accRes.data.accounts.map((acc) => ({
+        const rawPayload = accRes.data.accounts.map((acc) => ({
           user_id: item.user_id,
           plaid_account_id: acc.account_id,
           account_name: acc.name,
@@ -102,10 +109,32 @@ export async function syncUserTransactions(
           currency_code: acc.balances.iso_currency_code || 'USD',
           updated_at: new Date().toISOString(),
         }));
+        const accountsPayload = await preservePaidOffOnUpsert(
+          supabase,
+          item.user_id,
+          rawPayload
+        );
 
         const { error: accUpsertError } = await supabase
           .from('financial_accounts')
           .upsert(accountsPayload, { onConflict: 'plaid_account_id' });
+
+        if (!accUpsertError) {
+          await stampCarriedPaidOffAccounts(
+            supabase,
+            item.user_id,
+            carriedPaidOffAccountIds(accountsPayload, paidOff)
+          );
+          if (accountNames.length > 0 && activeAccountIds.length > 0) {
+            await supabase
+              .from('financial_accounts')
+              .delete()
+              .eq('user_id', item.user_id)
+              .eq('status', 'paid_off')
+              .in('account_name', accountNames)
+              .not('plaid_account_id', 'in', `(${activeAccountIds.map((id) => `"${id}"`).join(',')})`);
+          }
+        }
 
         if (accUpsertError) {
           console.error(`Failed to upsert accounts for item ${item.item_id}:`, accUpsertError.message);

@@ -18,6 +18,9 @@ export interface FinancialAccount {
   available_balance: number | string | null;
   currency_code: string | null;
   exclude_from_net_worth?: boolean | null;
+  status?: string | null;
+  paid_off_at?: string | null;
+  freed_monthly_cashflow?: number | string | null;
 }
 
 export interface ManualAccount {
@@ -28,10 +31,17 @@ export interface ManualAccount {
   current_balance: number | string | null;
   interest_rate: number | string | null;
   minimum_payment: number | string | null;
+  due_date_day?: number | string | null;
   status?: string | null;
   paid_off_at?: string | null;
   freed_monthly_cashflow?: number | string | null;
+  balance_as_of?: string | null;
+  last_payment_on?: string | null;
+  last_verified_cycle?: string | null;
+  last_matched_tx_id?: string | null;
+  payment_prompt_snoozed_until?: string | null;
   updated_at?: string | null;
+  created_at?: string | null;
 }
 
 export interface TransactionRow {

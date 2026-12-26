@@ -17,10 +17,12 @@ export async function buildReadOnlySuggestions(userId: string): Promise<{
   const supabase = getServiceSupabase();
   const { data: accounts } = await supabase
     .from('financial_accounts')
-    .select('account_name, custom_name, account_type, current_balance, exclude_from_net_worth')
+    .select('*')
     .eq('user_id', userId);
 
-  const live = (accounts || []).filter((a) => !a.exclude_from_net_worth);
+  const live = (accounts || []).filter(
+    (a) => !a.exclude_from_net_worth && (a.status || 'active') !== 'paid_off'
+  );
   const suggestions: ReadOnlySuggestion[] = [];
 
   if (live.length === 0) {

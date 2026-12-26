@@ -3,6 +3,7 @@ import { loadUserFinancials } from '@/lib/data/user-financials';
 import { computeSurvivalFloor } from '@/lib/analytics/survival-floor';
 import { computeWealthQuota, institutionYtdFromProfile } from '@/lib/analytics/wealth-quota';
 import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import { liveManualDebtTotal } from '@/lib/analytics/manual-loan';
 
 export interface StampSnapshotResult {
   user_id: string;
@@ -23,11 +24,7 @@ export async function stampHistoricalSnapshot(userId: string): Promise<StampSnap
 
   const financials = await loadUserFinancials(userId);
   const nw = computeLiveNetWorth(financials.accounts);
-  const manualDebt = sum(
-    financials.manualAccounts
-      .filter((a) => (a.status || 'active') !== 'paid_off')
-      .map((account) => account.current_balance)
-  );
+  const manualDebt = liveManualDebtTotal(financials.manualAccounts);
   const totalLiabilities = nw.revolvingDebt + manualDebt;
 
   const survival = computeSurvivalFloor({

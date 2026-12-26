@@ -29,8 +29,9 @@ import ActionMovesStrip, { type DashboardFreshness } from '@/components/Dashboar
 import BaselineMatrixSection from '@/components/Dashboard/BaselineMatrixSection';
 import RecentTransactionsPanel from '@/components/Dashboard/RecentTransactionsPanel';
 import type { CategoryBucketId } from '@/lib/analytics/category-buckets';
-import { computeLiveNetWorth } from '@/lib/analytics/net-worth';
+import { computeLiveNetWorth, isPaidOffAccount } from '@/lib/analytics/net-worth';
 import type { PayoffAdviceResult } from '@/lib/analytics/payoff-advice';
+import type { LoanPaymentPrompt } from '@/lib/analytics/manual-loan';
 import { resolveIntent } from '@/lib/analytics/intent';
 import { isSubscriptionActive } from '@/lib/billing/subscription';
 import { LegalFooter } from '@/components/LegalFooter';
@@ -93,6 +94,9 @@ function DashboardContent() {
   const [subscriptionLeaks, setSubscriptionLeaks] = useState<SubscriptionLeakRow[]>([]);
   const [firePayload, setFirePayload] = useState<FireDashboardPayload | null>(null);
   const [excludeBusyId, setExcludeBusyId] = useState<string | null>(null);
+  const [payoffBusyId, setPayoffBusyId] = useState<string | null>(null);
+  const [payoffTarget, setPayoffTarget] = useState<any | null>(null);
+  const [freedMonthlyInput, setFreedMonthlyInput] = useState('');
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [labAllowed, setLabAllowed] = useState(false);
   const [reauthItems, setReauthItems] = useState<ReauthItem[]>([]);
@@ -100,6 +104,7 @@ function DashboardContent() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [manualDebt, setManualDebt] = useState(0);
   const [payoffAdvice, setPayoffAdvice] = useState<PayoffAdviceResult | null>(null);
+  const [loanPaymentPrompts, setLoanPaymentPrompts] = useState<LoanPaymentPrompt[]>([]);
   const [profileSummary, setProfileSummary] = useState({
     target_emergency_months: 6,
     current_age: 35,
@@ -323,6 +328,7 @@ function DashboardContent() {
       setFirePayload(payload.fire || null);
       setManualDebt(Number(payload.net_worth?.manualDebt || 0));
       setPayoffAdvice(payload.payoff_advice || null);
+      setLoanPaymentPrompts(Array.isArray(payload.loan_payment_prompts) ? payload.loan_payment_prompts : []);
       if (payload.profile_summary) {
         setProfileSummary({
           target_emergency_months: Number(payload.profile_summary.target_emergency_months || 6),
@@ -441,10 +447,15 @@ function DashboardContent() {
     }
   };
 
-  // Balance Sheet lists all linked accounts; NW totals omit exclude_from_net_worth.
+  // Balance Sheet lists all linked accounts; NW totals omit exclude_from_net_worth and paid-off loans.
   const depositoryAccounts = accounts.filter(a => (a.account_type || '').toLowerCase() === 'depository');
   const investmentAccounts = accounts.filter(a => (a.account_type || '').toLowerCase() === 'investment' || (a.account_type || '').toLowerCase() === 'brokerage');
-  const liabilityAccounts = accounts.filter(a => (a.account_type || '').toLowerCase() === 'credit' || (a.account_type || '').toLowerCase() === 'loan');
+  const isLinkedLiability = (a: any) => {
+    const type = (a.account_type || '').toLowerCase();
+    return type === 'credit' || type === 'loan';
+  };
+  const liabilityAccounts = accounts.filter(a => isLinkedLiability(a) && !isPaidOffAccount(a));
+  const paidOffLinkedLiabilities = accounts.filter(a => isLinkedLiability(a) && isPaidOffAccount(a));
 
   const { liquidCapital, investmentCapital, revolvingDebt } = computeLiveNetWorth(accounts);
   const totalDebt = revolvingDebt + manualDebt;
@@ -471,6 +482,48 @@ function DashboardContent() {
     }
   };
 
+  const markLinkedLoanPaidOff = async () => {
+    if (!payoffTarget) return;
+    setPayoffBusyId(payoffTarget.id);
+    try {
+      const res = await fetch(`/api/accounts/${payoffTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'mark_paid_off',
+          freed_monthly_cashflow: Math.max(0, Number(freedMonthlyInput || 0)),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to mark loan paid off');
+      setPayoffTarget(null);
+      setFreedMonthlyInput('');
+      await fetchDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to mark loan paid off');
+    } finally {
+      setPayoffBusyId(null);
+    }
+  };
+
+  const reactivateLinkedLoan = async (accountId: string) => {
+    setPayoffBusyId(accountId);
+    try {
+      const res = await fetch(`/api/accounts/${accountId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reactivate' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to restore loan');
+      await fetchDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to restore loan');
+    } finally {
+      setPayoffBusyId(null);
+    }
+  };
+
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
   
@@ -488,7 +541,7 @@ function DashboardContent() {
     })
     .reduce((sum, t) => sum + Number(t.amount), 0);
 
-  const renderCard = (acc: any, colorClass: string) => (
+  const renderCard = (acc: any, colorClass: string, allowPayoff = false) => (
     <div key={acc.id} className={`bg-zinc-900 border rounded-xl p-5 space-y-2 shadow-sm ${acc.exclude_from_net_worth ? 'border-amber-500/30 opacity-80' : 'border-zinc-800'}`}>
       <div className="flex justify-between items-start gap-2">
         <div className={`text-xs font-mono uppercase tracking-wider ${colorClass}`}>
@@ -528,6 +581,19 @@ function DashboardContent() {
       </div>
       {acc.exclude_from_net_worth ? (
         <p className="text-[10px] text-amber-500">Omitted from net worth aggregates</p>
+      ) : null}
+      {allowPayoff ? (
+        <button
+          type="button"
+          disabled={payoffBusyId === acc.id}
+          onClick={() => {
+            setPayoffTarget(acc);
+            setFreedMonthlyInput('');
+          }}
+          className="mt-1 w-full bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-600/50 text-emerald-300 text-xs font-semibold py-1.5 px-2.5 rounded transition disabled:opacity-50"
+        >
+          Mark Paid Off
+        </button>
       ) : null}
     </div>
   );
@@ -844,6 +910,7 @@ function DashboardContent() {
               pendingCorrelations={survivalCorrelations.length}
               reauthItems={reauthItems}
               payoffAdvice={payoffAdvice}
+              loanPaymentPrompts={loanPaymentPrompts}
               onReauthSuccess={(itemId) => {
                 void handleReauthSuccess(itemId);
               }}
@@ -906,12 +973,16 @@ function DashboardContent() {
               onChanged={fetchDashboardData}
               marginalTaxBracketPct={profileSummary.marginal_tax_bracket}
               payoffAdvice={payoffAdvice}
+              transactions={transactions}
             />
             
             <section className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 border-b border-zinc-800 pb-4">
                 <div>
                   <h2 className="text-lg font-semibold tracking-tight">Active Balance Sheet</h2>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    Mark a linked loan Paid Off to drop it from this sheet even if the bank still reports the account.
+                  </p>
                   {freshness?.latest_transaction_date && (
                     <p className="text-[11px] font-mono text-zinc-500 mt-0.5">
                       Latest synced transaction: {freshness.latest_transaction_date}
@@ -963,17 +1034,118 @@ function DashboardContent() {
                   )}
 
                   {/* Liabilities */}
-                  {liabilityAccounts.length > 0 && (
+                  {(liabilityAccounts.length > 0 || paidOffLinkedLiabilities.length > 0) && (
                     <div className="space-y-3">
                       <h3 className="text-sm font-semibold text-zinc-400 uppercase tracking-wider">Revolving & Term Debt</h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {liabilityAccounts.map(acc => renderCard(acc, 'text-rose-400'))}
-                      </div>
+                      {liabilityAccounts.length > 0 ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                          {liabilityAccounts.map(acc => renderCard(acc, 'text-rose-400', true))}
+                        </div>
+                      ) : (
+                        <div className="border border-dashed border-zinc-800 rounded-xl p-6 text-center text-zinc-500 text-sm">
+                          No active linked loans or credit lines. Paid-off accounts stay archived below.
+                        </div>
+                      )}
+                      {paidOffLinkedLiabilities.length > 0 && (
+                        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2.5">
+                          <p className="text-xs font-mono uppercase tracking-wider text-emerald-400">
+                            Paid-Off Linked Loans ({paidOffLinkedLiabilities.length})
+                          </p>
+                          <div className="divide-y divide-zinc-800">
+                            {paidOffLinkedLiabilities.map((acc) => {
+                              const freed = Number(acc.freed_monthly_cashflow || 0);
+                              return (
+                                <div
+                                  key={acc.id}
+                                  className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                >
+                                  <div>
+                                    <span className="font-semibold text-zinc-100">
+                                      {acc.custom_name || acc.account_name}
+                                    </span>
+                                    {freed > 0 && (
+                                      <span className="ml-2 text-emerald-400 font-mono">
+                                        +${freed.toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo freed
+                                      </span>
+                                    )}
+                                    {acc.paid_off_at && (
+                                      <span className="ml-2 text-zinc-500 font-mono text-[10px]">
+                                        paid off {String(acc.paid_off_at).slice(0, 10)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={payoffBusyId === acc.id}
+                                    onClick={() => void reactivateLinkedLoan(acc.id)}
+                                    className="text-[11px] text-zinc-500 hover:text-indigo-300 transition disabled:opacity-50"
+                                  >
+                                    Restore to sheet
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
             </section>
+          </div>
+        )}
+
+        {payoffTarget && (
+          <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+            <div className="bg-zinc-900 border border-emerald-700/50 rounded-xl p-6 w-full max-w-md space-y-5 shadow-2xl">
+              <div>
+                <p className="text-xs font-mono uppercase text-emerald-400">Debt Eliminated</p>
+                <h3 className="text-xl font-bold text-white mt-0.5">
+                  Mark {payoffTarget.custom_name || payoffTarget.account_name} Paid Off
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1">
+                  We&apos;ll set the balance to $0, drop it from Net Worth, and keep it archived even if the bank still syncs the closed account.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-mono uppercase text-zinc-500 mb-1.5">
+                  Monthly Cash Flow Freed Up
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-zinc-500">$</span>
+                  <input
+                    type="number"
+                    autoFocus
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded py-2 pl-7 pr-3 text-white focus:outline-none focus:border-emerald-500"
+                    value={freedMonthlyInput}
+                    onChange={(e) => setFreedMonthlyInput(e.target.value)}
+                    placeholder="e.g. 350"
+                  />
+                </div>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Enter the payment you no longer make. Leave blank if you only want it off the sheet.
+                </p>
+              </div>
+              <div className="flex gap-3 justify-end pt-2">
+                <button
+                  onClick={() => {
+                    setPayoffTarget(null);
+                    setFreedMonthlyInput('');
+                  }}
+                  className="px-4 py-2 text-sm font-semibold text-zinc-400 hover:text-white transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => void markLinkedLoanPaidOff()}
+                  disabled={payoffBusyId === payoffTarget.id}
+                  className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-5 py-2 text-sm font-semibold rounded transition"
+                >
+                  Confirm Paid Off
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
