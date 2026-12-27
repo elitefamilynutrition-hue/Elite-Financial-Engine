@@ -22,6 +22,8 @@ import {
   summarizeBurnContributors,
   summarizeSurvivalContributors,
 } from '@/lib/analytics/spend-breakdown';
+import { computePaycheckMetrics } from '@/lib/analytics/paycheck-metrics';
+import { loadPlaidItemHealth, toReauthItems } from '@/lib/plaid/item-health';
 
 /** Align with Category Burn dispute ledger (120d) + leak scan window. */
 const RECENT_TX_DAYS = 120;
@@ -138,6 +140,8 @@ export async function GET() {
     const anomalies = detectAnomalies(recentTx as never, liveSet);
     const savings = computeSavingsRatio(recentTx as never, 30);
     const leaks = detectSubscriptionLeaks(recentTx as never, 120);
+    const paycheckMetrics = computePaycheckMetrics(financials.latestPaystub);
+    const plaidHealth = await loadPlaidItemHealth(supabase, user.id);
     const nw = computeLiveNetWorth(financials.accounts);
     const activeManualDebts = financials.manualAccounts.filter(
       (a) =>
@@ -236,11 +240,20 @@ export async function GET() {
         computed_at: new Date().toISOString(),
         latest_transaction_date: latestTxDate,
         latest_paystub_date: stub?.pay_date ?? null,
+        latest_plaid_sync_at:
+          plaidHealth
+            .map((row) => row.last_synced_at)
+            .filter((value): value is string => Boolean(value))
+            .sort()
+            .at(-1) ?? null,
         institution_ytd_as_of:
           (financials.profile?.retirement_ytd_as_of as string | null | undefined) ?? null,
         institution_ytd_source:
           (financials.profile?.retirement_ytd_source as string | null | undefined) ?? null,
       },
+      plaid_health: plaidHealth,
+      items_requiring_reauth: toReauthItems(plaidHealth),
+      paycheck_metrics: paycheckMetrics,
       accounts: financials.accounts,
       recent_transactions: recentTx || [],
       burn: {

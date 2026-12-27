@@ -23,6 +23,8 @@ import NetWorthTrendChart from '@/components/Dashboard/NetWorthTrendChart';
 import CashFlowCreepChart from '@/components/Dashboard/CashFlowCreepChart';
 import WealthMatrixChart, { type FireDashboardPayload } from '@/components/Dashboard/WealthMatrixChart';
 import { SavingsRatioCard, type SavingsRatioPayload } from '@/components/Dashboard/SavingsRatioCard';
+import { TaxDragCard, TrueSavingsCard } from '@/components/Dashboard/PaycheckMetricsCards';
+import type { PaycheckMetrics } from '@/lib/analytics/paycheck-metrics';
 import { SubscriptionAuditCard, type SubscriptionLeakRow } from '@/components/Dashboard/SubscriptionAuditCard';
 import { HouseholdCard } from '@/components/Dashboard/HouseholdCard';
 import ActionMovesStrip, { type DashboardFreshness } from '@/components/Dashboard/ActionMovesStrip';
@@ -91,6 +93,7 @@ function DashboardContent() {
   >([]);
   const [chatSeed, setChatSeed] = useState<string | null>(null);
   const [savingsRatio, setSavingsRatio] = useState<SavingsRatioPayload | null>(null);
+  const [paycheckMetrics, setPaycheckMetrics] = useState<PaycheckMetrics | null>(null);
   const [subscriptionLeaks, setSubscriptionLeaks] = useState<SubscriptionLeakRow[]>([]);
   const [firePayload, setFirePayload] = useState<FireDashboardPayload | null>(null);
   const [excludeBusyId, setExcludeBusyId] = useState<string | null>(null);
@@ -324,7 +327,13 @@ function DashboardContent() {
       );
       setSinkingFunds(Array.isArray(payload.sinking_funds) ? payload.sinking_funds : []);
       setSavingsRatio(payload.savings_ratio || null);
+      setPaycheckMetrics(payload.paycheck_metrics || null);
       setSubscriptionLeaks(Array.isArray(payload.subscription_leaks) ? payload.subscription_leaks : []);
+      if (Array.isArray(payload.items_requiring_reauth)) {
+        setReauthItems(payload.items_requiring_reauth);
+      } else {
+        setReauthItems([]);
+      }
       setFirePayload(payload.fire || null);
       setManualDebt(Number(payload.net_worth?.manualDebt || 0));
       setPayoffAdvice(payload.payoff_advice || null);
@@ -949,6 +958,8 @@ function DashboardContent() {
               onBucketClick={(bucketId) => setBurnBucketId(bucketId)}
             />
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+              <TrueSavingsCard metrics={paycheckMetrics} />
+              <TaxDragCard metrics={paycheckMetrics} />
               <SavingsRatioCard data={savingsRatio} />
               <SubscriptionAuditCard leaks={subscriptionLeaks} />
               <HouseholdCard

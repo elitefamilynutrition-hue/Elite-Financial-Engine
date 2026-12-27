@@ -10,6 +10,7 @@ import {
   preservePaidOffOnUpsert,
   stampCarriedPaidOffAccounts,
 } from '@/lib/plaid/paid-off-accounts';
+import { classifyPlaidItemError, stampPlaidItemHealth } from '@/lib/plaid/item-health';
 
 export interface SyncItemReauth {
   item_id: string;
@@ -245,6 +246,13 @@ export async function syncUserTransactions(
           .eq('user_id', item.user_id);
       }
 
+      await stampPlaidItemHealth(supabase, item.item_id, item.user_id, {
+        item_status: 'healthy',
+        last_synced_at: new Date().toISOString(),
+        last_error_code: null,
+        last_error_message: null,
+      });
+
       try {
         const invCount = await syncInvestmentTransactions({
           accessToken,
@@ -288,6 +296,11 @@ export async function syncUserTransactions(
         err?.response?.data?.error_message || err.message || 'Unknown item sync error';
       console.error(`Error syncing item ${item.item_id}:`, errorMsg);
       errors.push(`Item ${item.item_id}: ${errorMsg}`);
+      await stampPlaidItemHealth(supabase, item.item_id, item.user_id, {
+        item_status: classifyPlaidItemError(errorCode),
+        last_error_code: errorCode,
+        last_error_message: errorMsg,
+      });
       itemsRequiringReauth.push({
         item_id: item.item_id,
         institution_name: item.institution_name || null,

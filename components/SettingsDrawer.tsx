@@ -731,11 +731,11 @@ export default function SettingsDrawer({ isOpen, onClose, onSaved }: SettingsDra
               </div>
 
               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                OCR pulls employee deferrals, employer match, and YTD columns when printed. After a job switch, upload a new stub and update Institution YTD under Architecture so match terms stay current.
+                OCR extracts employee deferrals, employer match, and YTD columns when printed. Review the numbers and confirm before they are saved. After a job switch, upload a new stub and update Institution YTD under Architecture so match terms stay current.
               </p>
 
               <PaystubDropzone onUploadSuccess={() => {
-                setStatusMsg({ text: 'Paystub extracted; match + YTD synced when present.', type: 'success' });
+                setStatusMsg({ text: 'Paystub confirmed; match + YTD synced when present.', type: 'success' });
                 checkPaystubCompliance();
                 void fetchProfileData();
                 onSaved();

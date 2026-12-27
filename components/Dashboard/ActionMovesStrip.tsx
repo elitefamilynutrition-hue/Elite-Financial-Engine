@@ -10,6 +10,7 @@ export interface DashboardFreshness {
   computed_at: string;
   latest_transaction_date: string | null;
   latest_paystub_date: string | null;
+  latest_plaid_sync_at?: string | null;
   institution_ytd_as_of: string | null;
   institution_ytd_source: string | null;
 }
@@ -232,6 +233,9 @@ export default function ActionMovesStrip({
   }
   if (freshness?.latest_transaction_date) {
     housekeeping.push(`Latest tx: ${freshness.latest_transaction_date}`);
+  }
+  if (freshness?.latest_plaid_sync_at) {
+    housekeeping.push(`Bank sync: ${freshness.latest_plaid_sync_at.slice(0, 10)}`);
   }
 
   const toneStyle: Record<ActionMove['tone'], string> = {

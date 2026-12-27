@@ -382,7 +382,7 @@ export default function DayZeroIntake({ onComplete }: { onComplete: () => void }
                     <div>
                       <h4 className="text-sm font-semibold text-white">90-Day Paystub Telemetry Mandate</h4>
                       <p className="text-xs text-zinc-400">
-                        Upload your last 3 months of paystubs (min. 3 stubs) so the engine can extract true net inflow, 401(k)/HSA, employer match, and YTD columns when printed.
+                        Upload your last 3 months of paystubs (min. 3 stubs). Review each OCR result and confirm it before it counts toward the 90-day mandate.
                       </p>
                     </div>
                     <span className={`px-2.5 py-1 rounded text-xs font-mono font-semibold shrink-0 ml-3 ${

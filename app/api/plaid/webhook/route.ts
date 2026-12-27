@@ -10,6 +10,11 @@ import {
   verifyPlaidWebhook,
   WebhookVerificationError,
 } from '@/lib/plaid/verify-webhook';
+import {
+  classifyPlaidItemError,
+  stampPlaidItemHealth,
+  webhookCodeToItemStatus,
+} from '@/lib/plaid/item-health';
 
 export async function POST(req: Request) {
   // 1. Raw body first — SHA-256 must match Plaid's exact bytes (whitespace-sensitive).
@@ -31,6 +36,7 @@ export async function POST(req: Request) {
     webhook_type?: string;
     webhook_code?: string;
     item_id?: string;
+    error?: { error_code?: string };
   };
   try {
     payload = JSON.parse(rawBody) as typeof payload;
@@ -56,6 +62,30 @@ export async function POST(req: Request) {
     }
 
     console.log(`[Plaid Webhook] Ingested: type=${webhook_type}, code=${webhook_code}, item_id=${item_id}`);
+
+    const itemStatus = webhookCodeToItemStatus(webhook_type, webhook_code);
+    if (itemStatus) {
+      const supabase = getServiceSupabase();
+      const { data: item } = await supabase
+        .from('plaid_items')
+        .select('item_id, user_id')
+        .eq('item_id', item_id)
+        .maybeSingle();
+      if (item?.user_id) {
+        const errorCode =
+          webhook_code === 'ERROR'
+            ? (payload.error?.error_code ?? 'ITEM_ERROR')
+            : webhook_code || null;
+        await stampPlaidItemHealth(supabase, item.item_id, item.user_id, {
+          item_status:
+            webhook_code === 'ERROR' ? classifyPlaidItemError(errorCode) : itemStatus,
+          last_error_code: itemStatus === 'healthy' ? null : errorCode,
+          last_error_message:
+            itemStatus === 'healthy' ? null : `Plaid webhook ${webhook_code || 'ITEM'}`,
+          ...(itemStatus === 'healthy' ? { last_synced_at: new Date().toISOString() } : {}),
+        });
+      }
+    }
 
     // Sync only — no Gemini / AI triage here (batch cron later).
     if (
@@ -153,6 +183,13 @@ export async function POST(req: Request) {
         })
         .eq('item_id', item_id)
         .eq('user_id', item.user_id);
+
+      await stampPlaidItemHealth(supabase, item_id, item.user_id, {
+        item_status: 'healthy',
+        last_synced_at: new Date().toISOString(),
+        last_error_code: null,
+        last_error_message: null,
+      });
 
       console.log(`[Plaid Webhook] Sync complete for item: ${item_id}`);
     }

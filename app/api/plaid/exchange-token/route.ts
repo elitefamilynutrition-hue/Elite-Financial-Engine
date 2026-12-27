@@ -11,6 +11,7 @@ import {
   preservePaidOffOnUpsert,
   stampCarriedPaidOffAccounts,
 } from '@/lib/plaid/paid-off-accounts';
+import { stampPlaidItemHealth } from '@/lib/plaid/item-health';
 
 export async function POST(req: Request) {
   try {
@@ -91,6 +92,13 @@ export async function POST(req: Request) {
       user.id,
       carriedPaidOffAccountIds(accounts, paidOff)
     );
+
+    await stampPlaidItemHealth(supabaseService, itemId, user.id, {
+      item_status: 'healthy',
+      last_synced_at: new Date().toISOString(),
+      last_error_code: null,
+      last_error_message: null,
+    });
 
     return NextResponse.json({ status: 'SUCCESS', item_id: itemId });
   } catch (error: unknown) {
