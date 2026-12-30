@@ -22,7 +22,7 @@ export default function LabHomePage() {
             GOD MODE
           </Link>
           <p className="text-zinc-500">
-            Live tutor: holdings + Finnhub + principle lenses + forecast ledger + options classroom.
+            401(k) and Fidelity long-term only. Holdings, statement upload, allocation advice.
             No broker execution.
           </p>
         </li>
@@ -34,7 +34,8 @@ export default function LabHomePage() {
             Playground
           </Link>
           <p className="text-zinc-500">
-            $100 paper portfolio, approve-to-trade, weekly digest. No live broker execution.
+            90-day options shadow pilot. Uncapped observations, $5k/$10k/$25k paper sleeves, weekly
+            learning score, monthly Go/No-Go. Play money only.
           </p>
         </li>
         <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-1">

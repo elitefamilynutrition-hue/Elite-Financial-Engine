@@ -1,70 +1,97 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-type Snapshot = {
-  portfolio: {
-    id: string;
-    cash: number;
-    starting_cash: number;
-    status: string;
-    stop_reason: string | null;
+type Dashboard = {
+  disclaimer: string;
+  verdict_now: string;
+  pilot: {
+    started_on: string;
+    ends_on: string;
+    days_elapsed: number;
+    days_total: number;
+    experiment_id: string;
+    calendar_verified: boolean;
   };
-  positions: {
+  evidence: {
+    observations: number;
+    primary_cases: number;
+    labeled: number;
+    pending: number;
+    label_coverage: number;
+    signals: number;
+    closed_trades: number;
+    realized_pnl: number;
+  };
+  weekly: {
+    score: number;
+    prior_score: number | null;
+    wow_delta: number | null;
+    direction: string;
+    drivers: string[];
+    narrative: string;
+    components: { id: string; label: string; score: number; max: number; note: string }[];
+  };
+  assessment: {
+    verdict: string;
+    evidence_confidence: number;
+    blockers: string[];
+    recommendations: string[];
+  };
+  snapshots: {
     symbol: string;
-    asset_class: string;
-    quantity: number;
-    avg_cost: number;
-    mark: number;
-    mark_source: string;
-    market_value: number;
+    target_date: string;
+    status: string;
+    errors: string | null;
+    spot_proxy_method: string | null;
   }[];
-  equity: number;
-  pending_proposals: {
+  observations: Record<string, unknown>[];
+  evaluations: { candidate_id: string; sleeve_id: string; eligible: boolean; rejection_reasons: string[] }[];
+  sleeves: {
     id: string;
-    thesis: string;
-    risk_notes: string;
-    legs: unknown;
-    created_at: string;
+    capital: number;
+    evaluated: number;
+    eligible: number;
+    primary_eligible: number;
+    signals: number;
+    cash: number;
+    realized_pnl: number;
+    skip_reasons_top: { reason: string; n: number }[];
   }[];
-  recent_orders: {
+  hypotheses: { id: string; title: string; status: string }[];
+  glossary: {
     id: string;
-    symbol: string;
-    side: string;
-    quantity: number;
-    fill_price: number;
-    filled_at: string;
+    term: string;
+    what: string;
+    meaning: string;
+    how: string;
+    why: string;
+    logic: string;
+    where: string;
   }[];
-  recent_digests: { id: string; kind: string; body: string; created_at: string; equity: number }[];
+  replay_note: string;
+  postmortems: { id: string; lesson: string; created_at: string }[];
 };
 
 export default function LabPlaygroundPage() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [suggestions, setSuggestions] = useState<
-    { kind: string; severity: string; title: string; detail: string }[]
-  >([]);
-  const [signals, setSignals] = useState<
-    { source: string; symbol?: string | null; headline: string }[]
-  >([]);
-  const [disclaimer, setDisclaimer] = useState('');
+  const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [signalHeadline, setSignalHeadline] = useState('');
-  const [signalSymbol, setSignalSymbol] = useState('');
+  const [tab, setTab] = useState<'desk' | 'glossary'>('desk');
+  const [openTerm, setOpenTerm] = useState<string | null>('iv');
+  const [lesson, setLesson] = useState('');
+  const [primaryOnly, setPrimaryOnly] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
     const res = await fetch('/api/lab/playground');
-    const data = await res.json().catch(() => ({}));
+    const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setError(data.error || `Load failed (${res.status})`);
+      setError(json.error || `Load failed (${res.status})`);
       return;
     }
-    setSnapshot(data.snapshot);
-    setSuggestions(data.suggestions?.suggestions || []);
-    setSignals(data.signals || []);
-    setDisclaimer(data.disclaimer || '');
+    setData(json as Dashboard);
   }, []);
 
   useEffect(() => {
@@ -81,17 +108,14 @@ export default function LabPlaygroundPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...extra }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `${action} failed`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `${action} failed`);
+      setData(json as Dashboard);
       setMsg(
-        action === 'propose'
-          ? `Proposal ready (${data.engine || 'manual'}). Approve or reject.`
-          : action === 'digest'
-            ? 'Digest saved.'
-            : `${action} ok.`
+        action === 'scan'
+          ? `Scan ${json.scan?.target_date}: exit ${json.scan?.exit_code}, ${json.scan?.observations_recorded ?? 0} new observations.`
+          : `${action} saved.`
       );
-      if (data.snapshot) setSnapshot(data.snapshot);
-      else await load();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Request failed');
     } finally {
@@ -99,18 +123,20 @@ export default function LabPlaygroundPage() {
     }
   };
 
+  const observations = useMemo(() => {
+    const rows = data?.observations || [];
+    return primaryOnly ? rows.filter((r) => r.is_primary) : rows;
+  }, [data, primaryOnly]);
+
   return (
     <div className="space-y-8">
       <div className="space-y-2">
         <p className="text-[10px] uppercase tracking-wider text-amber-500">Lab · Playground</p>
-        <h1 className="text-2xl font-bold text-white">$100 paper portfolio</h1>
+        <h1 className="text-2xl font-bold text-white">90-day options shadow pilot</h1>
         <p className="text-sm text-amber-200/90 border border-amber-900/50 bg-amber-950/30 rounded-lg p-3 leading-relaxed">
-          Approve-to-trade paper fills only. Stocks/ETFs, max 4 names, max ~40% per name. No live
-          broker execution. Fidelity/Plaid section is <strong>read-only suggestions</strong>. Apply
-          migration <code className="text-amber-100">20261210000000_lab_paper_playground.sql</code>{' '}
-          in Supabase first.
+          {data?.disclaimer ||
+            'Hypothetical only. No live broker. No proven edge. Apply migration 20261229220000_god_mode_accounts_and_options_shadow.sql first.'}
         </p>
-        {disclaimer && <p className="text-xs text-zinc-500">{disclaimer}</p>}
       </div>
 
       {error && (
@@ -123,232 +149,304 @@ export default function LabPlaygroundPage() {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy}
-          onClick={() => run('propose')}
-          className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold py-2 px-4 rounded-lg text-sm"
+          onClick={() => setTab('desk')}
+          className={`text-sm px-3 py-1.5 rounded-lg border ${tab === 'desk' ? 'border-indigo-400 text-white' : 'border-zinc-700 text-zinc-400'}`}
         >
-          Propose allocation
+          Evidence desk
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('glossary')}
+          className={`text-sm px-3 py-1.5 rounded-lg border ${tab === 'glossary' ? 'border-indigo-400 text-white' : 'border-zinc-700 text-zinc-400'}`}
+        >
+          Key / definitions
         </button>
         <button
           type="button"
           disabled={busy}
-          onClick={() => run('digest', { kind: 'weekly' })}
-          className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-100 font-semibold py-2 px-4 rounded-lg text-sm"
+          onClick={() => void run('scan')}
+          className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold py-1.5 px-3 rounded-lg text-sm"
         >
-          Weekly digest
+          {busy ? 'Working…' : 'Scan previous session'}
         </button>
         <button
           type="button"
           disabled={busy}
-          onClick={() => run('reset')}
-          className="bg-zinc-950 hover:bg-zinc-900 border border-zinc-700 disabled:opacity-50 text-zinc-300 font-semibold py-2 px-4 rounded-lg text-sm"
+          onClick={() => void run('save_weekly')}
+          className="border border-zinc-700 text-zinc-200 text-sm px-3 py-1.5 rounded-lg"
         >
-          Reset to $100
+          Save weekly score
         </button>
         <button
           type="button"
           disabled={busy}
-          onClick={() => load()}
-          className="text-zinc-400 hover:text-zinc-200 text-sm px-2"
+          onClick={() => void run('save_assessment')}
+          className="border border-zinc-700 text-zinc-200 text-sm px-3 py-1.5 rounded-lg"
+        >
+          Save monthly / 90-day verdict
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void load()}
+          className="border border-zinc-700 text-zinc-200 text-sm px-3 py-1.5 rounded-lg"
         >
           Refresh
         </button>
       </div>
 
-      {snapshot && (
-        <section className="grid gap-4 sm:grid-cols-3 text-sm">
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
-            <p className="text-xs text-zinc-500 uppercase">Equity</p>
-            <p className="text-2xl font-bold text-white">${snapshot.equity.toFixed(2)}</p>
-            <p className="text-xs text-zinc-500 mt-1">
-              Start ${snapshot.portfolio.starting_cash.toFixed(2)} ·{' '}
-              <span
-                className={
-                  snapshot.portfolio.status === 'active' ? 'text-emerald-400' : 'text-rose-400'
-                }
+      {tab === 'glossary' ? (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-white">Key</h2>
+          {(data?.glossary || []).map((term) => (
+            <article key={term.id} className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => setOpenTerm(openTerm === term.id ? null : term.id)}
+                className="text-left w-full"
               >
-                {snapshot.portfolio.status}
-              </span>
-            </p>
-            {snapshot.portfolio.stop_reason && (
-              <p className="text-xs text-rose-300 mt-1">{snapshot.portfolio.stop_reason}</p>
-            )}
-          </div>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
-            <p className="text-xs text-zinc-500 uppercase">Cash</p>
-            <p className="text-2xl font-bold text-zinc-100">
-              ${snapshot.portfolio.cash.toFixed(2)}
-            </p>
-          </div>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
-            <p className="text-xs text-zinc-500 uppercase">Positions</p>
-            <p className="text-2xl font-bold text-zinc-100">{snapshot.positions.length}/4</p>
-          </div>
+                <h3 className="text-sm font-semibold text-indigo-300">{term.term}</h3>
+                <p className="text-xs text-zinc-400">{term.what}</p>
+              </button>
+              {openTerm === term.id && (
+                <dl className="grid gap-2 text-xs text-zinc-300">
+                  <div>
+                    <dt className="uppercase tracking-wider text-zinc-500">Meaning here</dt>
+                    <dd>{term.meaning}</dd>
+                  </div>
+                  <div>
+                    <dt className="uppercase tracking-wider text-zinc-500">How we get it</dt>
+                    <dd>{term.how}</dd>
+                  </div>
+                  <div>
+                    <dt className="uppercase tracking-wider text-zinc-500">Why it matters</dt>
+                    <dd>{term.why}</dd>
+                  </div>
+                  <div>
+                    <dt className="uppercase tracking-wider text-zinc-500">Logic</dt>
+                    <dd>{term.logic}</dd>
+                  </div>
+                  <div>
+                    <dt className="uppercase tracking-wider text-zinc-500">Where it shows up</dt>
+                    <dd>{term.where}</dd>
+                  </div>
+                </dl>
+              )}
+            </article>
+          ))}
         </section>
-      )}
+      ) : (
+        <>
+          <section className="grid gap-3 md:grid-cols-4">
+            <Stat label="Verdict" value={data?.verdict_now || 'no proven edge'} />
+            <Stat
+              label="Pilot day"
+              value={`${data?.pilot.days_elapsed ?? 0} / ${data?.pilot.days_total ?? 90}`}
+            />
+            <Stat
+              label="Learning score"
+              value={data ? data.weekly.score.toFixed(1) : '—'}
+              hint={data?.weekly.direction}
+            />
+            <Stat
+              label="Go / No-Go"
+              value={(data?.assessment.verdict || 'no_go').replaceAll('_', ' ')}
+              hint={`evidence ${data?.assessment.evidence_confidence ?? 0}%`}
+            />
+          </section>
 
-      {snapshot && snapshot.positions.length > 0 && (
-        <section className="overflow-x-auto rounded-lg border border-zinc-800">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-zinc-900 text-zinc-400 text-xs uppercase">
-              <tr>
-                <th className="px-3 py-2">Symbol</th>
-                <th className="px-3 py-2">Qty</th>
-                <th className="px-3 py-2">Avg</th>
-                <th className="px-3 py-2">Mark</th>
-                <th className="px-3 py-2">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {snapshot.positions.map((p) => (
-                <tr key={p.symbol} className="border-t border-zinc-800 text-zinc-300">
-                  <td className="px-3 py-2 font-mono text-indigo-300">
-                    {p.symbol}{' '}
-                    <span className="text-[10px] text-zinc-600">{p.mark_source}</span>
-                  </td>
-                  <td className="px-3 py-2">{p.quantity.toFixed(4)}</td>
-                  <td className="px-3 py-2">${p.avg_cost.toFixed(2)}</td>
-                  <td className="px-3 py-2">${p.mark.toFixed(2)}</td>
-                  <td className="px-3 py-2">${p.market_value.toFixed(2)}</td>
-                </tr>
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-white">Evidence</h2>
+            <p className="text-xs text-zinc-400">
+              Observations {data?.evidence.observations ?? 0} · primary cases {data?.evidence.primary_cases ?? 0} ·
+              labeled {data?.evidence.labeled ?? 0} · pending {data?.evidence.pending ?? 0} · coverage{' '}
+              {((data?.evidence.label_coverage || 0) * 100).toFixed(0)}% · signals {data?.evidence.signals ?? 0} ·
+              paper PnL ${Number(data?.evidence.realized_pnl || 0).toFixed(0)}
+            </p>
+            <p className="text-xs text-amber-200/80">
+              Tiny sample. Do not treat candidate counts as independent trades. QQQ is unsupported; XLK is a proxy, not
+              QQQ. Event calendar {data?.pilot.calendar_verified ? 'verified' : 'unverified'}.
+            </p>
+            <p className="text-xs text-zinc-500">{data?.replay_note}</p>
+          </section>
+
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+            <h2 className="text-sm font-semibold text-white">Weekly score and why it moved</h2>
+            <p className="text-sm text-zinc-200">{data?.weekly.narrative}</p>
+            <ul className="text-xs text-zinc-400 space-y-1">
+              {(data?.weekly.drivers || []).map((d) => (
+                <li key={d}>{d}</li>
               ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-white">Pending proposals (approve to fill)</h2>
-        {(snapshot?.pending_proposals || []).length === 0 ? (
-          <p className="text-xs text-zinc-500">None. Click Propose allocation.</p>
-        ) : (
-          (snapshot?.pending_proposals || []).map((p) => (
-            <div
-              key={p.id}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4 space-y-2 text-sm"
-            >
-              <p className="text-zinc-200">{p.thesis}</p>
-              <p className="text-xs text-zinc-500">{p.risk_notes}</p>
-              <pre className="text-[11px] text-zinc-400 whitespace-pre-wrap overflow-x-auto">
-                {JSON.stringify(p.legs, null, 2)}
-              </pre>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => run('approve', { proposal_id: p.id })}
-                  className="bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold py-1.5 px-3 rounded text-xs"
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => run('reject', { proposal_id: p.id })}
-                  className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-200 font-semibold py-1.5 px-3 rounded text-xs"
-                >
-                  Reject
-                </button>
-              </div>
+            </ul>
+            <div className="grid gap-2 md:grid-cols-2">
+              {(data?.weekly.components || []).map((c) => (
+                <div key={c.id} className="border border-zinc-800 rounded-md p-2">
+                  <p className="text-xs text-zinc-200">
+                    {c.label}: {c.score}/{c.max}
+                  </p>
+                  <p className="text-[11px] text-zinc-500">{c.note}</p>
+                </div>
+              ))}
             </div>
-          ))
-        )}
-      </section>
+          </section>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-white">Signals (Form 4 / news / manual)</h2>
-        <div className="flex flex-wrap gap-2 items-end">
-          <label className="text-xs text-zinc-400">
-            Symbol
-            <input
-              value={signalSymbol}
-              onChange={(e) => setSignalSymbol(e.target.value)}
-              className="mt-1 block bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm w-24"
-              placeholder="VTI"
-            />
-          </label>
-          <label className="text-xs text-zinc-400 flex-1 min-w-[12rem]">
-            Headline
-            <input
-              value={signalHeadline}
-              onChange={(e) => setSignalHeadline(e.target.value)}
-              className="mt-1 block w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm"
-              placeholder="Form 4 Code P …"
-            />
-          </label>
-          <button
-            type="button"
-            disabled={busy || !signalHeadline.trim()}
-            onClick={() =>
-              run('signal', {
-                source: 'form4',
-                symbol: signalSymbol || null,
-                headline: signalHeadline,
-              }).then(() => {
-                setSignalHeadline('');
-              })
-            }
-            className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-sm py-2 px-3 rounded-lg"
-          >
-            Add signal
-          </button>
-        </div>
-        <ul className="text-xs text-zinc-500 space-y-1">
-          {signals.map((s, i) => (
-            <li key={`${s.headline}-${i}`}>
-              <span className="text-zinc-400">[{s.source}]</span>{' '}
-              {s.symbol && <span className="font-mono text-indigo-300">{s.symbol} </span>}
-              {s.headline}
-            </li>
-          ))}
-        </ul>
-      </section>
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-white">Monthly Go / No-Go</h2>
+            <p className="text-sm text-zinc-200">
+              {(data?.assessment.verdict || 'no_go').replaceAll('_', ' ')} · evidence confidence{' '}
+              {data?.assessment.evidence_confidence ?? 0}% (capped below 95% until gates pass)
+            </p>
+            <ul className="text-xs text-rose-200/90 space-y-1">
+              {(data?.assessment.blockers || []).map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+            <ul className="text-xs text-zinc-400 space-y-1">
+              {(data?.assessment.recommendations || []).map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          </section>
 
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold text-white">Fidelity / Plaid (read-only)</h2>
-        <ul className="space-y-2 text-sm">
-          {suggestions.map((s) => (
-            <li
-              key={s.title}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-zinc-300"
-            >
-              <p className="font-medium text-zinc-100">
-                {s.title}{' '}
-                <span className="text-[10px] uppercase text-zinc-500">{s.severity}</span>
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-white">Data freshness</h2>
+            {(data?.snapshots || []).length === 0 ? (
+              <p className="text-xs text-zinc-500">
+                No scans stored yet. Missing data is not a no-trade. Run Scan previous session after applying the
+                migration. DoltHub exact-date queries can take about a minute per symbol.
               </p>
-              <p className="text-xs text-zinc-500 mt-1">{s.detail}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+            ) : (
+              <ul className="text-xs font-mono text-zinc-300 space-y-1">
+                {(data?.snapshots || []).map((s) => (
+                  <li key={`${s.symbol}-${s.target_date}`}>
+                    {s.target_date} {s.symbol} · {s.status}
+                    {s.spot_proxy_method ? ` · spot ${s.spot_proxy_method}` : ''}
+                    {s.errors ? ` · ${s.errors}` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-[11px] text-zinc-500">QQQ unsupported. XLK is context only, not QQQ. Open interest and volume are unavailable; liquidity is friction only. Spot is an ATM-strike proxy.</p>
+          </section>
 
-      {snapshot && snapshot.recent_digests.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-lg font-semibold text-white">Digests</h2>
-          {snapshot.recent_digests.map((d) => (
-            <pre
-              key={d.id}
-              className="text-xs text-zinc-400 whitespace-pre-wrap rounded-lg border border-zinc-800 bg-zinc-950 p-3"
-            >
-              {d.body}
-            </pre>
-          ))}
-        </section>
-      )}
-
-      {snapshot && snapshot.recent_orders.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-lg font-semibold text-white">Recent paper fills</h2>
-          <ul className="text-xs text-zinc-500 space-y-1 font-mono">
-            {snapshot.recent_orders.map((o) => (
-              <li key={o.id}>
-                {o.filled_at.slice(0, 19)} {o.side} {o.symbol} qty={Number(o.quantity).toFixed(4)} @
-                ${Number(o.fill_price).toFixed(2)}
-              </li>
+          <section className="grid gap-3 md:grid-cols-3">
+            {(data?.sleeves || []).map((s) => (
+              <div key={s.id} className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+                <h3 className="text-sm font-semibold text-white">${s.id} sleeve</h3>
+                <p className="text-xs font-mono text-zinc-400">
+                  evaluated {s.evaluated} · eligible {s.eligible} · primary eligible {s.primary_eligible}
+                </p>
+                <p className="text-xs font-mono text-zinc-400">
+                  cash ${s.cash.toFixed(0)} · PnL ${s.realized_pnl.toFixed(0)} · signals {s.signals}
+                </p>
+                <ul className="text-[11px] text-zinc-500 space-y-1">
+                  {s.skip_reasons_top.map((r) => (
+                    <li key={r.reason}>
+                      {r.n}× {r.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
-        </section>
+          </section>
+
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-white">Uncapped observations</h2>
+              <label className="text-xs text-zinc-400 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={primaryOnly}
+                  onChange={(e) => setPrimaryOnly(e.target.checked)}
+                />
+                Primary cases only
+              </label>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="text-zinc-500 uppercase tracking-wider">
+                  <tr>
+                    <th className="py-1">Date</th>
+                    <th className="py-1">Symbol</th>
+                    <th className="py-1">Rank</th>
+                    <th className="py-1">Debit</th>
+                    <th className="py-1">Friction</th>
+                    <th className="py-1">DTE</th>
+                    <th className="py-1">IV</th>
+                    <th className="py-1">Label</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {observations.map((row) => (
+                    <tr key={String(row.id)} className="border-t border-zinc-800 text-zinc-300">
+                      <td className="py-1.5 font-mono">{String(row.decision_date)}</td>
+                      <td className="py-1.5 font-mono text-indigo-300">
+                        {String(row.symbol)}
+                        {row.is_primary ? ' · primary' : ''}
+                      </td>
+                      <td className="py-1.5">{String(row.rank)}</td>
+                      <td className="py-1.5 font-mono">${Number(row.debit_natural || 0).toFixed(0)}</td>
+                      <td className="py-1.5 font-mono">
+                        {row.friction_pct == null ? '—' : `${(Number(row.friction_pct) * 100).toFixed(1)}%`}
+                      </td>
+                      <td className="py-1.5">{row.dte == null ? '—' : String(row.dte)}</td>
+                      <td className="py-1.5">{row.atm_iv == null ? '—' : Number(row.atm_iv).toFixed(2)}</td>
+                      <td className="py-1.5">{String(row.label_status || 'pending')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-white">Hypotheses H01–H14 and B01–B10</h2>
+            <ul className="grid gap-1 md:grid-cols-2 text-xs text-zinc-400">
+              {(data?.hypotheses || []).map((h) => (
+                <li key={h.id}>
+                  <span className="font-mono text-indigo-300">{h.id}</span> {h.title} · {h.status}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+            <h2 className="text-sm font-semibold text-white">Postmortems</h2>
+            <textarea
+              value={lesson}
+              onChange={(e) => setLesson(e.target.value)}
+              placeholder="What did we learn, including from a skip?"
+              className="w-full bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-zinc-100 min-h-[60px]"
+            />
+            <button
+              type="button"
+              disabled={busy || !lesson.trim()}
+              onClick={() => {
+                void run('postmortem', { lesson });
+                setLesson('');
+              }}
+              className="text-xs border border-zinc-700 text-zinc-200 px-3 py-1.5 rounded-lg"
+            >
+              Save postmortem
+            </button>
+            <ul className="text-xs text-zinc-400 space-y-1">
+              {(data?.postmortems || []).map((p) => (
+                <li key={p.id}>{p.lesson}</li>
+              ))}
+            </ul>
+          </section>
+        </>
       )}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
+      <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
+      <p className="text-sm font-semibold text-white mt-1">{value}</p>
+      {hint && <p className="text-[11px] text-zinc-500">{hint}</p>}
     </div>
   );
 }

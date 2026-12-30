@@ -4,17 +4,11 @@ import { assertLabMfaIfRequired } from '@/lib/auth/mfa';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { ApiError, readJsonBody, toErrorResponse } from '@/lib/http/api-error';
 import { checkRateLimit, rateLimitResponse } from '@/lib/http/rate-limit';
-import {
-  createProposal,
-  loadPaperSnapshot,
-  resetPaperPortfolio,
-  resolveProposal,
-} from '@/lib/lab/paper-portfolio';
-import { collectLabSignals } from '@/lib/lab/signals';
-import { buildPaperProposal } from '@/lib/lab/propose';
-import { buildReadOnlySuggestions } from '@/lib/lab/read-only-suggestions';
 import { getServiceSupabase } from '@/lib/supabase-admin';
-import type { ProposalLeg } from '@/lib/lab/paper-rules';
+import { loadOptionsDashboard } from '@/lib/lab/options/ledger';
+import { runShadowScan } from '@/lib/lab/options/scan';
+
+export const maxDuration = 300;
 
 async function gate() {
   const user = await requireUser();
@@ -24,162 +18,100 @@ async function gate() {
   return user;
 }
 
-/** Snapshot: portfolio, positions, proposals, digests, read-only suggestions. */
 export async function GET() {
   try {
     const user = await gate();
-    const snapshot = await loadPaperSnapshot(user.id);
-    const suggestions = await buildReadOnlySuggestions(user.id);
-    const signals = await collectLabSignals(user.id);
-    return NextResponse.json({
-      status: 'SUCCESS',
-      disclaimer:
-        'Lab paper playground only. Not investment advice. No live broker execution. Fidelity/Plaid hints are read-only.',
-      snapshot,
-      suggestions,
-      signals: signals.slice(0, 15),
-    });
+    const dashboard = await loadOptionsDashboard(user.id);
+    return NextResponse.json({ status: 'SUCCESS', ...dashboard });
   } catch (error) {
     return toErrorResponse(error, 'lab-playground-get');
   }
 }
 
-/**
- * Actions:
- * - reset
- * - propose (optional legs; else engine builds)
- * - approve | reject { proposal_id }
- * - digest
- * - signal { source, symbol?, headline, url? }
- */
 export async function POST(request: Request) {
   try {
     const user = await gate();
-    const limited = checkRateLimit(`lab-playground:${user.id}`, 30, 60_000);
+    const limited = checkRateLimit(`lab-playground:${user.id}`, 12, 60_000);
     if (!limited.ok) return rateLimitResponse(limited.retryAfterSec);
 
     const body = await readJsonBody<{
       action?: string;
-      proposal_id?: string;
-      thesis?: string;
-      risk_notes?: string;
-      legs?: ProposalLeg[];
-      source?: 'form4' | 'news' | 'manual';
-      symbol?: string;
-      headline?: string;
-      url?: string;
-      kind?: 'daily' | 'weekly' | 'manual';
+      target_date?: string;
+      lesson?: string;
+      candidate_id?: string;
     }>(request);
-
     const action = body.action || '';
+    const supabase = getServiceSupabase();
 
-    if (action === 'reset') {
-      const portfolio = await resetPaperPortfolio(user.id);
-      const snapshot = await loadPaperSnapshot(user.id);
-      return NextResponse.json({ status: 'SUCCESS', portfolio, snapshot });
+    if (action === 'scan') {
+      const result = await runShadowScan(user.id, body.target_date);
+      const dashboard = await loadOptionsDashboard(user.id);
+      return NextResponse.json({ status: 'SUCCESS', scan: result, ...dashboard });
     }
 
-    if (action === 'propose') {
-      const snapshot = await loadPaperSnapshot(user.id);
-      const signals = await collectLabSignals(user.id);
-      let thesis = body.thesis || '';
-      let risk_notes = body.risk_notes || '';
-      let legs = body.legs;
-      let engine = 'manual';
-
-      if (!legs || legs.length === 0) {
-        const built = await buildPaperProposal({
-          cash: snapshot.portfolio.cash,
-          equity: snapshot.equity,
-          positions: snapshot.positions.map((p) => ({
-            symbol: p.symbol,
-            market_value: p.market_value,
-          })),
-          signals,
-        });
-        thesis = built.thesis;
-        risk_notes = built.risk_notes;
-        legs = built.legs;
-        engine = built.engine;
-      }
-
-      if (!legs.length) {
-        throw ApiError.badRequest(thesis || 'No legs to propose.');
-      }
-
-      const proposal = await createProposal(user.id, {
-        thesis,
-        risk_notes,
-        legs,
-        signals,
-      });
-      return NextResponse.json({ status: 'SUCCESS', engine, proposal });
-    }
-
-    if (action === 'approve' || action === 'reject') {
-      if (!body.proposal_id) throw ApiError.badRequest('proposal_id required.');
-      const result = await resolveProposal(
-        user.id,
-        body.proposal_id,
-        action === 'approve' ? 'approve' : 'reject'
+    if (action === 'save_weekly') {
+      const dashboard = await loadOptionsDashboard(user.id);
+      const weekEnding = new Date().toISOString().slice(0, 10);
+      const { error } = await supabase.from('options_weekly_scores').upsert(
+        {
+          user_id: user.id,
+          week_ending: weekEnding,
+          score: dashboard.weekly.score,
+          prior_score: dashboard.weekly.prior_score,
+          wow_delta: dashboard.weekly.wow_delta,
+          direction: dashboard.weekly.direction,
+          components: dashboard.weekly.components,
+          drivers: dashboard.weekly.drivers,
+          narrative: dashboard.weekly.narrative,
+        },
+        { onConflict: 'user_id,week_ending' }
       );
-      const snapshot = await loadPaperSnapshot(user.id);
-      return NextResponse.json({ status: 'SUCCESS', ...result, snapshot });
+      if (error) throw error;
+      const next = await loadOptionsDashboard(user.id);
+      return NextResponse.json({ status: 'SUCCESS', ...next });
     }
 
-    if (action === 'digest') {
-      const snapshot = await loadPaperSnapshot(user.id);
-      const kind = body.kind || 'weekly';
-      const bodyText = [
-        `Paper playground ${kind} digest`,
-        `Status: ${snapshot.portfolio.status}`,
-        `Cash: $${snapshot.portfolio.cash.toFixed(2)}`,
-        `Equity: $${snapshot.equity.toFixed(2)}`,
-        `Positions: ${snapshot.positions.map((p) => `${p.symbol} $${p.market_value.toFixed(2)}`).join(', ') || 'none'}`,
-        `Vs start: $${(snapshot.equity - snapshot.portfolio.starting_cash).toFixed(2)}`,
-        snapshot.portfolio.stop_reason ? `Stop: ${snapshot.portfolio.stop_reason}` : '',
-        'Not advice. Paper marks only.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const supabase = getServiceSupabase();
-      const { data: digest, error } = await supabase
-        .from('lab_paper_digests')
-        .insert({
-          portfolio_id: snapshot.portfolio.id,
+    if (action === 'save_assessment') {
+      const dashboard = await loadOptionsDashboard(user.id);
+      const days = dashboard.pilot.days_elapsed;
+      const kind = days >= 90 ? 'day_90' : days >= 60 ? 'month_2' : days >= 28 ? 'month_1' : 'adhoc';
+      const { error } = await supabase.from('options_assessments').upsert(
+        {
           user_id: user.id,
           kind,
-          body: bodyText,
-          equity: snapshot.equity,
-        })
-        .select('*')
-        .single();
+          as_of: new Date().toISOString().slice(0, 10),
+          verdict: dashboard.assessment.verdict,
+          evidence_confidence: dashboard.assessment.evidence_confidence,
+          score: dashboard.weekly.score,
+          blockers: dashboard.assessment.blockers,
+          recommendations: dashboard.assessment.recommendations,
+          body: {
+            evidence: dashboard.evidence,
+            verdict_now: dashboard.verdict_now,
+          },
+        },
+        { onConflict: 'user_id,kind,as_of' }
+      );
       if (error) throw error;
-      return NextResponse.json({ status: 'SUCCESS', digest });
+      const next = await loadOptionsDashboard(user.id);
+      return NextResponse.json({ status: 'SUCCESS', ...next });
     }
 
-    if (action === 'signal') {
-      if (!body.headline?.trim()) throw ApiError.badRequest('headline required.');
-      const supabase = getServiceSupabase();
-      const { data, error } = await supabase
-        .from('lab_signal_inputs')
-        .insert({
-          user_id: user.id,
-          source: body.source || 'manual',
-          symbol: body.symbol || null,
-          headline: body.headline.trim(),
-          url: body.url || null,
-        })
-        .select('*')
-        .single();
+    if (action === 'postmortem') {
+      const lesson = (body.lesson || '').trim();
+      if (!lesson) throw ApiError.badRequest('lesson required.');
+      const { error } = await supabase.from('options_postmortems').insert({
+        user_id: user.id,
+        candidate_id: body.candidate_id || null,
+        lesson,
+        outcome: 'review',
+      });
       if (error) throw error;
-      return NextResponse.json({ status: 'SUCCESS', signal: data });
+      const next = await loadOptionsDashboard(user.id);
+      return NextResponse.json({ status: 'SUCCESS', ...next });
     }
 
-    throw ApiError.badRequest(
-      'Unknown action. Use reset | propose | approve | reject | digest | signal.'
-    );
+    throw ApiError.badRequest('Unknown action. Use scan | save_weekly | save_assessment | postmortem.');
   } catch (error) {
     return toErrorResponse(error, 'lab-playground-post');
   }

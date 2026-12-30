@@ -56,12 +56,12 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 
 1. Set `ADMIN_EMAILS` to your login email and `ENABLE_LAB=true` (local + Vercel).
 2. Reload dashboard → **Lab** link appears → `/lab`.
-3. GOD MODE: apply `20261216000001_god_mode_lab.sql`, set `FINNHUB_API_KEY` + `GEMINI_API_KEY`, Sync Telemetry after investment Link → `/lab/god-mode` shows holdings/radar; Generate brief; grade a forecast. No broker execution; options curriculum only (no paid chain).
+3. GOD MODE: apply `20261216000001_god_mode_lab.sql` and `20261229220000_god_mode_accounts_and_options_shadow.sql`. Map 401(k) and Fidelity long-term. If a link returns balance only, `/lab/god-mode` must say holdings are missing and offer statement upload. Confirm extracted funds before save. No invented mix. No broker execution.
 4. MFA: enable TOTP in Supabase Auth, then `/lab/security` enroll + verify.
 5. Optional `ENFORCE_MFA_FOR_LAB=true` → Lab APIs return 403 until AAL2.
 6. Household: apply `20261126000000_households.sql`, then create/join under `/lab/household`.
 7. RAG: `ENABLE_RAG_TAX=true`, ask a question under `/lab/rag-tax`.
-8. **Playground:** apply `20261210000000_lab_paper_playground.sql` → `/lab/playground` → Propose → Approve → Digest. Optional `FINNHUB_API_KEY`, `ENABLE_LAB_NEWS_RSS=true`.
+8. **Playground:** apply `20261229220000_god_mode_accounts_and_options_shadow.sql` → `/lab/playground` shows the 90-day options shadow desk, glossary, weekly learning score, and No-Go verdict. Scan previous session uses DoltHub EOD. No live broker. Paper PnL must not be required for the score.
 9. Before public invites / Stripe live: `ENABLE_LAB=false` (fail-closed).
 
 ## Dashboard polish smoke

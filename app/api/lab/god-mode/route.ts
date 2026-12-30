@@ -5,15 +5,9 @@ import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { ApiError, readJsonBody, toErrorResponse } from '@/lib/http/api-error';
 import { checkRateLimit, rateLimitResponse } from '@/lib/http/rate-limit';
 import { getServiceSupabase } from '@/lib/supabase-admin';
-import { GOD_MODE_LENSES, OPTIONS_CURRICULUM, getLens } from '@/lib/lab/god-mode-principles';
-import {
-  allocationGaps,
-  enrichTopHoldingsWithQuotes,
-  loadHoldingsBook,
-  loadOrDefaultPolicy,
-} from '@/lib/lab/god-mode-portfolio';
-import { buildGodModeBrief } from '@/lib/lab/god-mode-brief';
-import { getFinnhubNews, getFinnhubQuotes, marketSnapshotSymbols } from '@/lib/lab/finnhub';
+import { isGodModeRole, type GodModeRole } from '@/lib/lab/god-mode/account-roles';
+import { loadGodModeDesk } from '@/lib/lab/god-mode/book';
+import { normalizeStatementDraft, type StatementDraft } from '@/lib/lab/god-mode/statement';
 
 async function gate() {
   const user = await requireUser();
@@ -23,56 +17,16 @@ async function gate() {
   return user;
 }
 
-/** Snapshot: holdings, policy gaps, radar quotes/news, forecasts, curriculum. */
 export async function GET() {
   try {
     const user = await gate();
-    const book = await loadHoldingsBook(user.id);
-    const policy = await loadOrDefaultPolicy(user.id);
-    const gaps = allocationGaps(book.weights, policy);
-    const radarSymbols = marketSnapshotSymbols();
-    const radarQuotes = await getFinnhubQuotes(radarSymbols);
-    const news = await getFinnhubNews(undefined, 10);
-    const enriched = await enrichTopHoldingsWithQuotes(book.holdings, 10);
-
-    const supabase = getServiceSupabase();
-    const { data: forecasts } = await supabase
-      .from('god_mode_forecasts')
-      .select(
-        'id, symbol, horizon, direction, thesis, catalysts, risks, invalidation, confidence, lens, status, grade, grade_notes, graded_at, created_at'
-      )
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(40);
-
-    const { data: briefs } = await supabase
-      .from('god_mode_briefs')
-      .select('id, lens, focus_symbol, engine, payload, created_at')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(5);
-
+    const desk = await loadGodModeDesk(user.id);
     return NextResponse.json({
       status: 'SUCCESS',
       lab_charter:
-        'Personal Lab GOD MODE — market tutor + scored forecasts. No broker execution. Finnhub-only quotes/news (no paid options chain).',
-      lenses: GOD_MODE_LENSES,
-      options_curriculum: OPTIONS_CURRICULUM,
-      finnhub_configured: Boolean(process.env.FINNHUB_API_KEY?.trim()),
+        'God Mode is limited to the 401(k) and Fidelity long-term books. Advisory only. No broker execution. Options learning lives in Playground.',
       gemini_configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      portfolio: {
-        total_value: book.total_value,
-        holdings_count: book.holdings.length,
-        weights: book.weights,
-        by_bucket: book.by_bucket,
-        holdings: book.holdings.slice(0, 40),
-        enriched,
-      },
-      policy,
-      gaps,
-      radar: { quotes: radarQuotes, news },
-      forecasts: forecasts || [],
-      recent_briefs: briefs || [],
+      ...desk,
     });
   } catch (error) {
     return toErrorResponse(error, 'lab-god-mode-get');
@@ -81,24 +35,12 @@ export async function GET() {
 
 type GodModeBody = {
   action?: string;
-  lens?: string;
-  focus_symbol?: string | null;
-  forecast_id?: string;
-  grade?: 'hit' | 'miss' | 'partial' | 'skipped';
-  grade_notes?: string;
-  policy?: {
-    label?: string;
-    equity_pct?: number;
-    bonds_pct?: number;
-    cash_pct?: number;
-    other_pct?: number;
-    notes?: string;
-  };
+  financial_account_id?: string;
+  role?: string;
+  draft?: StatementDraft;
+  file_name?: string;
 };
 
-/**
- * Actions: generate_brief | grade_forecast | save_policy
- */
 export async function POST(request: Request) {
   try {
     const user = await gate();
@@ -106,139 +48,115 @@ export async function POST(request: Request) {
     if (!limited.ok) return rateLimitResponse(limited.retryAfterSec);
 
     const body = await readJsonBody<GodModeBody>(request);
-    const action = body.action || 'generate_brief';
+    const action = body.action || '';
     const supabase = getServiceSupabase();
 
-    if (action === 'save_policy') {
-      const p = body.policy || {};
-      const row = {
-        user_id: user.id,
-        label: String(p.label || 'Lab policy'),
-        equity_pct: Number(p.equity_pct ?? 60),
-        bonds_pct: Number(p.bonds_pct ?? 30),
-        cash_pct: Number(p.cash_pct ?? 5),
-        other_pct: Number(p.other_pct ?? 5),
-        notes: String(p.notes || ''),
-        updated_at: new Date().toISOString(),
-      };
-      const { error } = await supabase.from('god_mode_policy').upsert(row, {
-        onConflict: 'user_id',
-      });
-      if (error) throw error;
-      return NextResponse.json({ status: 'SUCCESS', policy: row });
-    }
-
-    if (action === 'grade_forecast') {
-      const id = (body.forecast_id || '').trim();
-      const grade = body.grade;
-      if (!id || !grade) throw ApiError.badRequest('forecast_id and grade required.');
-      if (!['hit', 'miss', 'partial', 'skipped'].includes(grade)) {
-        throw ApiError.badRequest('Invalid grade.');
+    if (action === 'map_account') {
+      const accountId = (body.financial_account_id || '').trim();
+      const role = body.role;
+      if (!accountId) throw ApiError.badRequest('financial_account_id required.');
+      if (role === '' || role == null) {
+        const { error } = await supabase
+          .from('lab_account_roles')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('financial_account_id', accountId);
+        if (error) throw error;
+        const desk = await loadGodModeDesk(user.id);
+        return NextResponse.json({ status: 'SUCCESS', ...desk });
       }
-      const { data, error } = await supabase
-        .from('god_mode_forecasts')
-        .update({
-          status: 'graded',
-          grade,
-          grade_notes: body.grade_notes || null,
-          graded_at: new Date().toISOString(),
-        })
-        .eq('id', id)
+      if (!isGodModeRole(role)) {
+        throw ApiError.badRequest('role must be 401k | long_term | ignore.');
+      }
+      const { data: account } = await supabase
+        .from('financial_accounts')
+        .select('id')
+        .eq('id', accountId)
         .eq('user_id', user.id)
-        .select('id, grade, status')
         .maybeSingle();
+      if (!account) throw ApiError.notFound('Account not found.');
+
+      if (role !== 'ignore') {
+        await supabase
+          .from('lab_account_roles')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('role', role);
+      }
+
+      const { error } = await supabase.from('lab_account_roles').upsert(
+        {
+          user_id: user.id,
+          financial_account_id: accountId,
+          role: role as GodModeRole,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,financial_account_id' }
+      );
       if (error) throw error;
-      if (!data) throw ApiError.notFound('Forecast not found.');
-      return NextResponse.json({ status: 'SUCCESS', forecast: data });
+      const desk = await loadGodModeDesk(user.id);
+      return NextResponse.json({ status: 'SUCCESS', ...desk });
     }
 
-    if (action !== 'generate_brief') {
-      throw ApiError.badRequest('Unknown action.');
+    if (action === 'confirm_statement') {
+      const accountId = (body.financial_account_id || '').trim();
+      if (!accountId || !body.draft) throw ApiError.badRequest('financial_account_id and draft required.');
+      const { data: account } = await supabase
+        .from('financial_accounts')
+        .select('id, current_balance')
+        .eq('id', accountId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!account) throw ApiError.notFound('Account not found.');
+
+      const draft = normalizeStatementDraft(body.draft as unknown as Record<string, unknown>);
+      if (draft.holdings.length === 0) {
+        throw ApiError.badRequest('Confirm at least one holding from the statement. Do not invent a mix.');
+      }
+
+      await supabase
+        .from('lab_statement_holdings')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('financial_account_id', accountId);
+
+      const { data: upload, error: uploadErr } = await supabase
+        .from('lab_statement_uploads')
+        .insert({
+          user_id: user.id,
+          financial_account_id: accountId,
+          file_name: body.file_name || null,
+          as_of: draft.as_of,
+          account_label: draft.account_label || null,
+          status: 'confirmed',
+          holdings_sum: draft.holdings_sum,
+          notes: draft.notes || null,
+        })
+        .select('id')
+        .single();
+      if (uploadErr) throw uploadErr;
+
+      const { error: holdErr } = await supabase.from('lab_statement_holdings').insert(
+        draft.holdings.map((h) => ({
+          user_id: user.id,
+          financial_account_id: accountId,
+          upload_id: upload.id,
+          symbol: h.symbol,
+          name: h.name,
+          quantity: h.quantity,
+          price: h.price,
+          market_value: h.market_value,
+          as_of: draft.as_of,
+          source: 'statement',
+        }))
+      );
+      if (holdErr) throw holdErr;
+
+      const desk = await loadGodModeDesk(user.id);
+      return NextResponse.json({ status: 'SUCCESS', ...desk });
     }
 
-    const lens = getLens(body.lens);
-    const book = await loadHoldingsBook(user.id);
-    const policy = await loadOrDefaultPolicy(user.id);
-    const gaps = allocationGaps(book.weights, policy);
-    const symbols = [
-      ...marketSnapshotSymbols(),
-      ...book.holdings.map((h) => h.symbol || '').filter(Boolean).slice(0, 10),
-      body.focus_symbol || '',
-    ].filter(Boolean) as string[];
-    const quotes = await getFinnhubQuotes(symbols);
-    const news = await getFinnhubNews(body.focus_symbol || undefined, 10);
-
-    const { data: prior } = await supabase
-      .from('god_mode_forecasts')
-      .select('symbol, grade, thesis')
-      .eq('user_id', user.id)
-      .eq('status', 'graded')
-      .order('graded_at', { ascending: false })
-      .limit(12);
-
-    const brief = await buildGodModeBrief({
-      lensId: lens.id,
-      focusSymbol: body.focus_symbol,
-      holdings: book.holdings,
-      weights: book.weights,
-      policy,
-      gaps,
-      quotes,
-      news,
-      priorForecastHits: (prior || []).map((p) => ({
-        symbol: String(p.symbol),
-        grade: String(p.grade || ''),
-        thesis: String(p.thesis || ''),
-      })),
-    });
-
-    const { data: briefRow, error: briefErr } = await supabase
-      .from('god_mode_briefs')
-      .insert({
-        user_id: user.id,
-        lens: lens.id,
-        focus_symbol: body.focus_symbol || null,
-        engine: brief.engine,
-        payload: brief,
-      })
-      .select('id, created_at')
-      .single();
-    if (briefErr) throw briefErr;
-
-    const forecastRows = brief.forecasts.map((f) => ({
-      user_id: user.id,
-      brief_id: briefRow.id,
-      symbol: f.symbol,
-      horizon: f.horizon,
-      direction: f.direction,
-      thesis: f.thesis,
-      catalysts: f.catalysts,
-      risks: f.risks,
-      invalidation: f.invalidation,
-      confidence: f.confidence,
-      lens: lens.id,
-      status: 'open',
-    }));
-
-    let insertedForecasts: unknown[] = [];
-    if (forecastRows.length > 0) {
-      const { data: fData, error: fErr } = await supabase
-        .from('god_mode_forecasts')
-        .insert(forecastRows)
-        .select(
-          'id, symbol, horizon, direction, thesis, catalysts, risks, invalidation, confidence, lens, status, created_at'
-        );
-      if (fErr) throw fErr;
-      insertedForecasts = fData || [];
-    }
-
-    return NextResponse.json({
-      status: 'SUCCESS',
-      brief_id: briefRow.id,
-      brief,
-      forecasts: insertedForecasts,
-      lens,
-    });
+    throw ApiError.badRequest('Unknown action. Use map_account | confirm_statement.');
   } catch (error) {
     return toErrorResponse(error, 'lab-god-mode-post');
   }

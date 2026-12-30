@@ -33,6 +33,9 @@ export async function GET() {
       rulesRes,
       classRulesRes,
       reimbursementsRes,
+      godModeRolesRes,
+      statementHoldingsRes,
+      optionsObsRes,
     ] = await Promise.all([
       supabase.from('user_financial_profiles').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('financial_accounts').select('*').eq('user_id', userId),
@@ -73,6 +76,9 @@ export async function GET() {
       supabase.from('user_custom_categorization_rules').select('*').eq('user_id', userId),
       supabase.from('classification_rules').select('*').eq('user_id', userId),
       supabase.from('transaction_reimbursements').select('*').eq('user_id', userId),
+      supabase.from('lab_account_roles').select('*').eq('user_id', userId),
+      supabase.from('lab_statement_holdings').select('*').eq('user_id', userId),
+      supabase.from('options_candidate_observations').select('*').eq('user_id', userId),
     ]);
 
     return NextResponse.json({
@@ -103,6 +109,9 @@ export async function GET() {
         user_custom_categorization_rules: rulesRes.data || [],
         classification_rules: classRulesRes?.data || [],
         transaction_reimbursements: reimbursementsRes?.data || [],
+        lab_account_roles: godModeRolesRes?.data || [],
+        lab_statement_holdings: statementHoldingsRes?.data || [],
+        options_candidate_observations: optionsObsRes?.data || [],
       },
     });
   } catch (error) {

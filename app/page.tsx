@@ -836,7 +836,7 @@ function DashboardContent() {
                     >
                       <p className="text-xs font-semibold text-amber-300">Operator Lab &amp; God Mode</p>
                       <p className="text-[11px] text-zinc-500">
-                        Market radar, forecasts, paper playground, and RAG tax lab.
+                        401(k)/Fidelity God Mode, options shadow Playground, and RAG tax lab.
                       </p>
                     </Link>
                   )}

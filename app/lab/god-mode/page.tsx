@@ -3,106 +3,69 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
-type Lens = {
-  id: string;
-  label: string;
-  summary: string;
-  checklist: string[];
-  options_note: string;
-};
-
 type Holding = {
   id: string;
   symbol: string | null;
   name: string | null;
-  institution_value: number;
   quantity: number;
-  security_type: string | null;
-};
-
-type Quote = {
-  symbol: string;
-  price: number;
-  percent_change: number;
+  market_value: number;
   source: string;
+  as_of: string | null;
 };
 
-type Forecast = {
+type Sleeve = {
+  role: '401k' | 'long_term';
+  account_id: string | null;
+  account_name: string | null;
+  balance: number;
+  holdings: Holding[];
+  holdings_source: string;
+  holdings_missing: boolean;
+  holdings_sum: number;
+  balance_mismatch: boolean;
+  as_of: string | null;
+};
+
+type Account = {
   id: string;
-  symbol: string;
-  horizon: string;
-  direction: string;
-  thesis: string;
-  catalysts?: string[];
-  risks?: string[];
-  invalidation?: string;
-  confidence?: number;
-  lens?: string;
-  status: string;
-  grade?: string | null;
-  grade_notes?: string | null;
-  created_at: string;
+  account_name: string;
+  custom_name: string | null;
+  account_type: string;
+  account_subtype: string | null;
+  current_balance: number;
+  suggested_role: string | null;
+  mapped_role: string | null;
 };
 
-type BriefPayload = {
-  market_regime: string;
-  portfolio_critique: string;
-  principle_lesson: string;
-  forecasts: unknown[];
-  options_lesson: {
-    title: string;
-    body: string;
-    structure_family: string;
-    why_for_thesis: string;
-  };
-  watchlist: { symbol: string; why: string }[];
-  quiz: { prompt: string; good_answer_hint: string };
-  engine: string;
+type DraftHolding = {
+  symbol: string | null;
+  name: string;
+  quantity: number | null;
+  price: number | null;
+  market_value: number;
 };
 
-type Snapshot = {
+type Desk = {
   lab_charter: string;
-  lenses: Lens[];
-  options_curriculum: { id: string; title: string; body: string }[];
-  finnhub_configured: boolean;
   gemini_configured: boolean;
-  portfolio: {
-    total_value: number;
-    holdings_count: number;
-    weights: Record<string, number>;
-    holdings: Holding[];
-    enriched: { holding: Holding; quote: Quote }[];
-  };
-  policy: {
-    label: string;
-    equity_pct: number;
-    bonds_pct: number;
-    cash_pct: number;
-    other_pct: number;
-    notes: string;
-  };
-  gaps: { bucket: string; actual_pct: number; target_pct: number; gap_pct: number }[];
-  radar: { quotes: Quote[]; news: { headline: string; source: string; url: string }[] };
-  forecasts: Forecast[];
-  recent_briefs: { id: string; lens: string; engine: string; created_at: string; payload: BriefPayload }[];
+  accounts: Account[];
+  sleeves: { '401k': Sleeve; long_term: Sleeve };
+  contribution: { ytd_employee: number | null; ytd_match: number | null; last_pay_date: string | null };
+  recommendations: string[];
 };
 
 export default function GodModeLabPage() {
-  const [data, setData] = useState<Snapshot | null>(null);
+  const [data, setData] = useState<Desk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [lens, setLens] = useState('balanced');
-  const [focus, setFocus] = useState('');
-  const [activeBrief, setActiveBrief] = useState<BriefPayload | null>(null);
-  const [policyDraft, setPolicyDraft] = useState({
-    label: 'Lab 60/40',
-    equity_pct: 60,
-    bonds_pct: 30,
-    cash_pct: 5,
-    other_pct: 5,
-    notes: '',
-  });
+  const [preview, setPreview] = useState<{
+    accountId: string;
+    fileName: string;
+    as_of: string | null;
+    holdings: DraftHolding[];
+    warning?: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -111,9 +74,7 @@ export default function GodModeLabPage() {
       const res = await fetch('/api/lab/god-mode');
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Load failed (${res.status})`);
-      setData(json as Snapshot);
-      if (json.policy) setPolicyDraft({ ...json.policy });
-      if (json.recent_briefs?.[0]?.payload) setActiveBrief(json.recent_briefs[0].payload);
+      setData(json as Desk);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load GOD MODE');
     } finally {
@@ -136,14 +97,33 @@ export default function GodModeLabPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Action failed (${res.status})`);
-      if (body.action === 'generate_brief' && json.brief) {
-        setActiveBrief(json.brief as BriefPayload);
-      }
-      await load();
-      return json;
+      setData(json as Desk);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Action failed');
-      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadStatement = async (accountId: string, file: File) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.set('statement', file);
+      form.set('financial_account_id', accountId);
+      const res = await fetch('/api/lab/god-mode/statement', { method: 'POST', body: form });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `Upload failed (${res.status})`);
+      setPreview({
+        accountId,
+        fileName: json.file_name || file.name,
+        as_of: json.draft?.as_of || null,
+        holdings: json.draft?.holdings || [],
+        warning: json.warning,
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setBusy(false);
     }
@@ -157,21 +137,15 @@ export default function GodModeLabPage() {
     <div className="space-y-8">
       <div className="space-y-2">
         <p className="text-[10px] uppercase tracking-wider text-amber-500">Lab · GOD MODE</p>
-        <h1 className="text-2xl font-bold text-white">Market tutor + forecast ledger</h1>
+        <h1 className="text-2xl font-bold text-white">401(k) and Fidelity long-term</h1>
         <p className="text-sm text-amber-200/90 leading-relaxed max-w-3xl border border-amber-900/50 bg-amber-950/30 rounded-lg p-3">
-          {data?.lab_charter ||
-            'Personal Lab cockpit. Holdings from Plaid sync, quotes/news via Finnhub, Gemini briefs with principle lenses. No broker execution. Options = curriculum only (no paid chain API).'}{' '}
-          Paper allocate:{' '}
+          {data?.lab_charter}{' '}
+          Options paper learning:{' '}
           <Link href="/lab/playground" className="underline underline-offset-2 text-amber-100">
             Playground
           </Link>
           .
         </p>
-        <div className="flex flex-wrap gap-2 text-[11px] font-mono text-zinc-500">
-          <span>Finnhub: {data?.finnhub_configured ? 'on' : 'off'}</span>
-          <span>Gemini: {data?.gemini_configured ? 'on' : 'off'}</span>
-          <span>Holdings: {data?.portfolio.holdings_count ?? 0}</span>
-        </div>
       </div>
 
       {error && (
@@ -180,313 +154,294 @@ export default function GodModeLabPage() {
         </p>
       )}
 
-      <section className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs text-zinc-400 space-y-1">
-              <span className="block uppercase tracking-wider">Lens</span>
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-white">Map accounts</h2>
+        <p className="text-xs text-zinc-500">
+          Plaid names do not always say 401(k) or long-term. Map each linked account once. God Mode ignores everything else.
+        </p>
+        <div className="space-y-2">
+          {(data?.accounts || []).map((account) => (
+            <div
+              key={account.id}
+              className="flex flex-wrap items-center justify-between gap-2 border border-zinc-800 rounded-md px-3 py-2"
+            >
+              <div>
+                <p className="text-sm text-zinc-100">{account.custom_name || account.account_name}</p>
+                <p className="text-[11px] text-zinc-500 font-mono">
+                  {account.account_subtype || account.account_type} · $
+                  {account.current_balance.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                  {account.suggested_role ? ` · suggested ${account.suggested_role}` : ''}
+                </p>
+              </div>
               <select
-                value={lens}
-                onChange={(e) => setLens(e.target.value)}
-                className="bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-sm text-zinc-100"
+                disabled={busy}
+                value={account.mapped_role || ''}
+                onChange={(e) =>
+                  void post({
+                    action: 'map_account',
+                    financial_account_id: account.id,
+                    role: e.target.value,
+                  })
+                }
+                className="bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-zinc-100"
               >
-                {(data?.lenses || []).map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.label}
-                  </option>
-                ))}
+                <option value="">Unmapped</option>
+                <option value="401k">401(k)</option>
+                <option value="long_term">Fidelity long-term</option>
+                <option value="ignore">Ignore</option>
               </select>
-            </label>
-            <label className="text-xs text-zinc-400 space-y-1">
-              <span className="block uppercase tracking-wider">Focus symbol</span>
-              <input
-                value={focus}
-                onChange={(e) => setFocus(e.target.value.toUpperCase())}
-                placeholder="e.g. NVDA"
-                className="bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-sm text-zinc-100 w-28"
-              />
-            </label>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <SleeveCard
+          title="401(k)"
+          sleeve={data?.sleeves['401k']}
+          busy={busy}
+          onUpload={uploadStatement}
+        />
+        <SleeveCard
+          title="Fidelity long-term"
+          sleeve={data?.sleeves.long_term}
+          busy={busy}
+          onUpload={uploadStatement}
+        />
+      </section>
+
+      {preview && (
+        <section className="rounded-lg border border-indigo-500/30 bg-zinc-900/60 p-4 space-y-3">
+          <h2 className="text-sm font-semibold text-indigo-300">Confirm statement holdings</h2>
+          <p className="text-xs text-zinc-400">
+            {preview.fileName}
+            {preview.as_of ? ` · as of ${preview.as_of}` : ''}. Review every row before saving. Nothing is scored until you confirm.
+          </p>
+          {preview.warning && <p className="text-xs text-amber-300">{preview.warning}</p>}
+          <div className="space-y-2">
+            {preview.holdings.map((row, idx) => (
+              <div key={`${row.name}-${idx}`} className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                <input
+                  value={row.symbol || ''}
+                  onChange={(e) =>
+                    setPreview((p) =>
+                      p
+                        ? {
+                            ...p,
+                            holdings: p.holdings.map((h, i) =>
+                              i === idx ? { ...h, symbol: e.target.value.toUpperCase() } : h
+                            ),
+                          }
+                        : p
+                    )
+                  }
+                  placeholder="Ticker"
+                  className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100"
+                />
+                <input
+                  value={row.name}
+                  onChange={(e) =>
+                    setPreview((p) =>
+                      p
+                        ? {
+                            ...p,
+                            holdings: p.holdings.map((h, i) =>
+                              i === idx ? { ...h, name: e.target.value } : h
+                            ),
+                          }
+                        : p
+                    )
+                  }
+                  placeholder="Fund name"
+                  className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100"
+                />
+                <input
+                  value={row.market_value}
+                  onChange={(e) =>
+                    setPreview((p) =>
+                      p
+                        ? {
+                            ...p,
+                            holdings: p.holdings.map((h, i) =>
+                              i === idx ? { ...h, market_value: Number(e.target.value || 0) } : h
+                            ),
+                          }
+                        : p
+                    )
+                  }
+                  className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreview((p) =>
+                      p ? { ...p, holdings: p.holdings.filter((_, i) => i !== idx) } : p
+                    )
+                  }
+                  className="text-rose-300"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setPreview((p) =>
+                p
+                  ? {
+                      ...p,
+                      holdings: [
+                        ...p.holdings,
+                        { symbol: '', name: '', quantity: null, price: null, market_value: 0 },
+                      ],
+                    }
+                  : p
+              )
+            }
+            className="text-xs text-zinc-300 underline"
+          >
+            Add a row from the statement
+          </button>
+          <div className="flex gap-2">
             <button
               type="button"
               disabled={busy}
               onClick={() =>
                 void post({
-                  action: 'generate_brief',
-                  lens,
-                  focus_symbol: focus || null,
-                })
+                  action: 'confirm_statement',
+                  financial_account_id: preview.accountId,
+                  file_name: preview.fileName,
+                  draft: {
+                    as_of: preview.as_of,
+                    holdings: preview.holdings,
+                  },
+                }).then(() => setPreview(null))
               }
               className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-lg"
             >
-              {busy ? 'Generating…' : 'Generate brief + forecasts'}
+              Confirm holdings
             </button>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void load()}
-              className="border border-zinc-700 text-zinc-300 text-sm px-3 py-2 rounded-lg hover:bg-zinc-800"
+              onClick={() => setPreview(null)}
+              className="border border-zinc-700 text-zinc-300 text-sm px-3 py-2 rounded-lg"
             >
-              Refresh
+              Cancel
             </button>
           </div>
-          {data?.lenses.find((l) => l.id === lens) && (
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              {data.lenses.find((l) => l.id === lens)?.summary}
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-white">Radar</h2>
-          <ul className="space-y-1 text-xs font-mono">
-            {(data?.radar.quotes || []).map((q) => (
-              <li key={q.symbol} className="flex justify-between gap-2 text-zinc-300">
-                <span>{q.symbol}</span>
-                <span>
-                  ${q.price.toFixed(2)}{' '}
-                  <span className={q.percent_change >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                    {q.percent_change.toFixed(2)}%
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-white">
-            Your book{' '}
-            <span className="text-zinc-500 font-mono">
-              ${Number(data?.portfolio.total_value || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}
-            </span>
-          </h2>
-          {data?.portfolio.holdings_count === 0 ? (
-            <p className="text-xs text-zinc-500">
-              No holdings yet. Balance Sheet → Connect Brokerage, Sync Telemetry, apply GOD MODE migration, refresh.
-            </p>
-          ) : (
-            <div className="overflow-x-auto max-h-64 overflow-y-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="text-zinc-500 uppercase tracking-wider">
-                  <tr>
-                    <th className="py-1">Symbol</th>
-                    <th className="py-1">Value</th>
-                    <th className="py-1">Live</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data?.portfolio.enriched || []).map(({ holding, quote }) => (
-                    <tr key={holding.id} className="border-t border-zinc-800 text-zinc-300">
-                      <td className="py-1.5 font-mono text-indigo-300">{holding.symbol || '—'}</td>
-                      <td className="py-1.5 font-mono">
-                        ${Number(holding.institution_value).toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                      </td>
-                      <td className="py-1.5 font-mono">
-                        {quote.source === 'finnhub'
-                          ? `${quote.percent_change.toFixed(2)}%`
-                          : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 pt-2">
-            vs Lab policy
-          </h3>
-          <ul className="space-y-1 text-xs font-mono text-zinc-400">
-            {(data?.gaps || []).map((g) => (
-              <li key={g.bucket} className="flex justify-between gap-2">
-                <span>{g.bucket}</span>
-                <span>
-                  {g.actual_pct.toFixed(1)}% vs {g.target_pct.toFixed(1)}% (
-                  <span className={g.gap_pct >= 0 ? 'text-amber-400' : 'text-sky-400'}>
-                    {g.gap_pct >= 0 ? '+' : ''}
-                    {g.gap_pct.toFixed(1)}
-                  </span>
-                  )
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-white">Policy board</h2>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {(
-              [
-                ['label', 'Label'],
-                ['equity_pct', 'Equity %'],
-                ['bonds_pct', 'Bonds %'],
-                ['cash_pct', 'Cash %'],
-                ['other_pct', 'Other %'],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key} className="space-y-1 text-zinc-500">
-                <span>{label}</span>
-                <input
-                  value={String(policyDraft[key])}
-                  onChange={(e) =>
-                    setPolicyDraft((p) => ({
-                      ...p,
-                      [key]:
-                        key === 'label'
-                          ? e.target.value
-                          : Number(e.target.value || 0),
-                    }))
-                  }
-                  className="w-full bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-zinc-100"
-                />
-              </label>
-            ))}
-          </div>
-          <textarea
-            value={policyDraft.notes}
-            onChange={(e) => setPolicyDraft((p) => ({ ...p, notes: e.target.value }))}
-            placeholder="Notes"
-            className="w-full bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-zinc-100 min-h-[60px]"
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void post({ action: 'save_policy', policy: policyDraft })}
-            className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-semibold px-3 py-2 rounded-lg"
-          >
-            Save policy
-          </button>
-        </div>
-      </section>
-
-      {activeBrief && (
-        <section className="rounded-lg border border-indigo-500/30 bg-zinc-900/60 p-5 space-y-4">
-          <div className="flex flex-wrap justify-between gap-2">
-            <h2 className="text-sm font-semibold text-indigo-300 uppercase tracking-wider">
-              Active brief ({activeBrief.engine})
-            </h2>
-          </div>
-          <div className="grid gap-3 md:grid-cols-3 text-sm">
-            <BriefBlock title="Regime" body={activeBrief.market_regime} />
-            <BriefBlock title="Portfolio critique" body={activeBrief.portfolio_critique} />
-            <BriefBlock title="Principle lesson" body={activeBrief.principle_lesson} />
-          </div>
-          <div className="rounded-md border border-zinc-800 p-3 space-y-1">
-            <p className="text-[10px] uppercase tracking-wider text-zinc-500">Options classroom</p>
-            <p className="text-sm font-medium text-zinc-100">{activeBrief.options_lesson.title}</p>
-            <p className="text-xs text-zinc-400 leading-relaxed">{activeBrief.options_lesson.body}</p>
-            <p className="text-[11px] text-amber-200/80 font-mono">
-              Family: {activeBrief.options_lesson.structure_family} —{' '}
-              {activeBrief.options_lesson.why_for_thesis}
-            </p>
-          </div>
-          <div className="space-y-2">
-            <p className="text-[10px] uppercase tracking-wider text-zinc-500">Quiz</p>
-            <p className="text-sm text-zinc-200">{activeBrief.quiz.prompt}</p>
-            <p className="text-[11px] text-zinc-500">Hint: {activeBrief.quiz.good_answer_hint}</p>
-          </div>
-          {activeBrief.watchlist?.length > 0 && (
-            <ul className="flex flex-wrap gap-2 text-[11px]">
-              {activeBrief.watchlist.map((w) => (
-                <li
-                  key={`${w.symbol}-${w.why}`}
-                  className="border border-zinc-700 rounded-full px-2 py-0.5 text-zinc-300"
-                >
-                  <span className="font-mono text-indigo-300">{w.symbol}</span> · {w.why}
-                </li>
-              ))}
-            </ul>
-          )}
         </section>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-white uppercase tracking-wider">
-          Forecast ledger — grade to teach the model
-        </h2>
-        {(data?.forecasts || []).length === 0 ? (
-          <p className="text-xs text-zinc-500">No forecasts yet. Generate a brief.</p>
-        ) : (
-          <div className="space-y-3">
-            {(data?.forecasts || []).map((f) => (
-              <div key={f.id} className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-4 space-y-2">
-                <div className="flex flex-wrap justify-between gap-2">
-                  <p className="text-sm font-mono text-indigo-300">
-                    {f.symbol} · {f.direction} · {f.horizon}
-                  </p>
-                  <p className="text-[10px] text-zinc-500">
-                    {f.status}
-                    {f.grade ? ` · ${f.grade}` : ''} · conf{' '}
-                    {f.confidence != null ? Number(f.confidence).toFixed(2) : '—'}
-                  </p>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">{f.thesis}</p>
-                {f.status === 'open' && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {(['hit', 'miss', 'partial', 'skipped'] as const).map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void post({ action: 'grade_forecast', forecast_id: f.id, grade: g })
-                        }
-                        className="text-[10px] px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-white uppercase tracking-wider">
-          Options curriculum (no chain API)
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(data?.options_curriculum || []).map((c) => (
-            <div key={c.id} className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4 space-y-1">
-              <h3 className="text-sm font-semibold text-zinc-100">{c.title}</h3>
-              <p className="text-xs text-zinc-500 leading-relaxed">{c.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-white uppercase tracking-wider">News</h2>
-        <ul className="space-y-2">
-          {(data?.radar.news || []).slice(0, 8).map((n, i) => (
-            <li key={`${n.headline}-${i}`} className="text-xs text-zinc-400">
-              {n.url ? (
-                <a href={n.url} target="_blank" rel="noreferrer" className="text-zinc-200 hover:text-indigo-300">
-                  {n.headline}
-                </a>
-              ) : (
-                n.headline
-              )}
-              <span className="text-zinc-600"> · {n.source}</span>
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+        <h2 className="text-sm font-semibold text-white">Recommendations</h2>
+        <ul className="space-y-2 text-sm text-zinc-300">
+          {(data?.recommendations || []).map((line) => (
+            <li key={line} className="leading-relaxed">
+              {line}
             </li>
           ))}
         </ul>
+        {data?.contribution.last_pay_date && (
+          <p className="text-xs text-zinc-500">
+            Contribution notes use the latest paystub dated {data.contribution.last_pay_date}.
+          </p>
+        )}
       </section>
     </div>
   );
 }
 
-function BriefBlock({ title, body }: { title: string; body: string }) {
+function SleeveCard({
+  title,
+  sleeve,
+  busy,
+  onUpload,
+}: {
+  title: string;
+  sleeve?: Sleeve;
+  busy: boolean;
+  onUpload: (accountId: string, file: File) => Promise<void>;
+}) {
   return (
-    <div className="rounded-md border border-zinc-800 bg-zinc-950/50 p-3 space-y-1">
-      <p className="text-[10px] uppercase tracking-wider text-zinc-500">{title}</p>
-      <p className="text-xs text-zinc-300 leading-relaxed">{body}</p>
+    <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+      <h2 className="text-sm font-semibold text-white">{title}</h2>
+      {!sleeve?.account_id ? (
+        <p className="text-xs text-zinc-500">Map an account above. God Mode will not invent this book.</p>
+      ) : (
+        <>
+          <p className="text-xs font-mono text-zinc-400">
+            {sleeve.account_name} · balance $
+            {sleeve.balance.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+            {sleeve.as_of ? ` · as of ${sleeve.as_of}` : ''}
+          </p>
+          {sleeve.holdings_missing ? (
+            <div className="rounded-md border border-amber-900/50 bg-amber-950/30 p-3 space-y-2">
+              <p className="text-sm text-amber-100">Holdings missing</p>
+              <p className="text-xs text-amber-200/80 leading-relaxed">
+                This link returned a balance and no funds. Connect Plaid Investments, or upload the latest statement.
+                God Mode will not invent a fund mix.
+              </p>
+              <label className="block text-xs text-zinc-300">
+                Upload statement
+                <input
+                  type="file"
+                  accept=".pdf,image/png,image/jpeg,image/webp"
+                  disabled={busy}
+                  className="mt-1 block w-full text-xs"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file && sleeve.account_id) void onUpload(sleeve.account_id, file);
+                  }}
+                />
+              </label>
+            </div>
+          ) : (
+            <>
+              <p className="text-[11px] text-zinc-500">
+                Source: {sleeve.holdings_source} · holdings $
+                {sleeve.holdings_sum.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                {sleeve.balance_mismatch ? ' · does not match balance' : ''}
+              </p>
+              <table className="w-full text-xs text-left">
+                <thead className="text-zinc-500 uppercase tracking-wider">
+                  <tr>
+                    <th className="py-1">Fund</th>
+                    <th className="py-1">Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sleeve.holdings.map((h) => (
+                    <tr key={h.id} className="border-t border-zinc-800 text-zinc-300">
+                      <td className="py-1.5">
+                        <span className="font-mono text-indigo-300">{h.symbol || '—'}</span>{' '}
+                        <span className="text-zinc-500">{h.name}</span>
+                      </td>
+                      <td className="py-1.5 font-mono">
+                        ${h.market_value.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <label className="block text-xs text-zinc-400">
+                Replace with a newer statement
+                <input
+                  type="file"
+                  accept=".pdf,image/png,image/jpeg,image/webp"
+                  disabled={busy}
+                  className="mt-1 block w-full text-xs"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file && sleeve.account_id) void onUpload(sleeve.account_id, file);
+                  }}
+                />
+              </label>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }
