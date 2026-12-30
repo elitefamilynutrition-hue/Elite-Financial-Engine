@@ -66,12 +66,12 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 
 ## Dashboard polish smoke
 
-1. Apply `20261211000000_user_category_override.sql` in Supabase.
-2. Category Burn → view ledger → **Move to category** → bucket moves after refresh.
+1. Apply `20261211000000_user_category_override.sql` and `20261229000000_classification_rules_and_splits.sql` in Supabase.
+2. Ledger / Category Burn → Edit → pick Housing, Utilities, Daycare, etc. Check **Always treat this way** so the next SRP / Zelle row inherits the rule.
 3. Subscription / leak scan should not list utilities (SRP) or auto loans (Bridgecrest).
 4. Savings ratio card shows a “For you” interpretation under the numbers.
 5. Survival Floor should drop shopping/merchandise (e.g. Creed) and loan-as-offense rows; excluded one-offs stay out.
-6. Survival Floor + Category Burn show **What's inside** top merchants; Wealth Quota / Trajectory / FI/RE have “what this means” copy.
+6. Survival Floor **What's inside** groups Zelle rent as one merchant and shows monthly share; Category Burn uses the expanded spend categories.
 7. Survival Floor: same-merchant refunds net out; insurer charges skip when an insurance sinking pad exists; uncertain charge↔credit pairs show **Confirm these matches?**
 8. Dashboard: **Intent labels (Axis 2)** legend visible; Category Burn + Survival Floor each have **Export CSV**.
 9. Wealth Quota + Tax Break-Even: apply `20261216000002_wealth_quota_ytd_match.sql`, `20261216000003_prior_year_federal_tax.sql`, `20261216000004_city_zip_local_tax.sql`, and `20261220000000_local_withholding_and_prior_agi.sql`; verify Settings saves Institution YTD, City/ZIP, Prior-year fed tax + AGI, and dashboard renders IRS 401(k) cap + Tax Break-Even card.

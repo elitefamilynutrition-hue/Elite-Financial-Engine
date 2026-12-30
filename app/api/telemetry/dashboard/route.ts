@@ -24,6 +24,7 @@ import {
 } from '@/lib/analytics/spend-breakdown';
 import { computePaycheckMetrics } from '@/lib/analytics/paycheck-metrics';
 import { loadPlaidItemHealth, toReauthItems } from '@/lib/plaid/item-health';
+import { annotateTransactions } from '@/lib/analytics/classification';
 
 /** Align with Category Burn dispute ledger (120d) + leak scan window. */
 const RECENT_TX_DAYS = 120;
@@ -63,21 +64,42 @@ export async function GET() {
     const sinceIso = since.toISOString().split('T')[0];
 
     let recentTx: Record<string, unknown>[] = [];
+    const recentSelectWithSpend =
+      'id, amount, category, user_category_override, user_spend_category, date, name, merchant_name, transaction_intent, is_internal_transfer, account_id, pending, user_intent_override, exclude_from_burn, override_reason, reimbursement_tx_id';
+    const recentSelectLegacy =
+      'id, amount, category, user_category_override, date, name, merchant_name, transaction_intent, is_internal_transfer, account_id, pending, user_intent_override, exclude_from_burn, override_reason, reimbursement_tx_id';
 
     if (liveAccountIds.length > 0) {
-      const { data, error: txError } = await supabase
+      const first = await supabase
         .from('transactions')
-        .select(
-          'id, amount, category, user_category_override, date, name, merchant_name, transaction_intent, is_internal_transfer, account_id, pending, user_intent_override, exclude_from_burn, override_reason, reimbursement_tx_id'
-        )
+        .select(recentSelectWithSpend)
         .eq('user_id', user.id)
         .in('account_id', liveAccountIds)
         .gte('date', sinceIso)
         .order('date', { ascending: false })
         .limit(RECENT_TX_LIMIT);
 
-      if (txError) throw txError;
-      recentTx = data || [];
+      let data: Record<string, unknown>[] | null = (first.data || []) as Record<string, unknown>[];
+      if (first.error && /user_spend_category/i.test(first.error.message || '')) {
+        const fallback = await supabase
+          .from('transactions')
+          .select(recentSelectLegacy)
+          .eq('user_id', user.id)
+          .in('account_id', liveAccountIds)
+          .gte('date', sinceIso)
+          .order('date', { ascending: false })
+          .limit(RECENT_TX_LIMIT);
+        if (fallback.error) throw fallback.error;
+        data = (fallback.data || []) as Record<string, unknown>[];
+      } else if (first.error) {
+        throw first.error;
+      }
+
+      recentTx = annotateTransactions(
+        (data || []) as never,
+        financials.classification,
+        financials.accounts
+      );
     }
 
     const quota = computeWealthQuota(financials.latestPaystub, {
@@ -134,9 +156,14 @@ export async function GET() {
       sinkingFunds: financials.sinkingFunds,
       targetMonths: Number(financials.profile?.target_emergency_months || 0) || null,
       dismissals: correlationDismissals,
+      rules: financials.classification.rules,
+      reimbursements: financials.classification.reimbursements,
     });
 
-    const burn = aggregateCategoryBurn(recentTx as never, liveSet, 30);
+    const burn = aggregateCategoryBurn(recentTx as never, liveSet, 30, {
+      rules: financials.classification.rules,
+      reimbursements: financials.classification.reimbursements,
+    });
     const anomalies = detectAnomalies(recentTx as never, liveSet);
     const savings = computeSavingsRatio(recentTx as never, 30);
     const leaks = detectSubscriptionLeaks(recentTx as never, 120);
@@ -193,8 +220,14 @@ export async function GET() {
 
     const survivalBreakdown = summarizeSurvivalContributors(financials.transactions as never, {
       sinkingFunds: financials.sinkingFunds,
+      rules: financials.classification.rules,
+      reimbursements: financials.classification.reimbursements,
     });
-    const burnBreakdown = summarizeBurnContributors(recentTx as never, { windowDays: 30 });
+    const burnBreakdown = summarizeBurnContributors(recentTx as never, {
+      windowDays: 30,
+      rules: financials.classification.rules,
+      reimbursements: financials.classification.reimbursements,
+    });
 
     // Combine upstream paycheck retirement contributions (401k + match + HSA)
     // with after-tax bank savings so paystub & YTD updates flow straight into FIRE.
@@ -256,6 +289,8 @@ export async function GET() {
       paycheck_metrics: paycheckMetrics,
       accounts: financials.accounts,
       recent_transactions: recentTx || [],
+      classification_rules: financials.classification.rules,
+      reimbursements: financials.classification.reimbursements,
       burn: {
         window_days: 30,
         operational_burn: burn.operationalBurn,

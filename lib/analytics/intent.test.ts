@@ -29,6 +29,50 @@ describe('resolveIntent', () => {
     ).toBe('transfer');
   });
 
+  it('keeps a partial split in the original spend bucket', () => {
+    expect(
+      resolveIntent({
+        amount: 1138,
+        name: 'The Learning Experience',
+        category: 'GENERAL_SERVICES_CHILDCARE',
+        override_reason: 'reimbursed',
+        reimbursed_amount: 569,
+        user_spend_category: 'daycare',
+      })
+    ).toBe('survival');
+  });
+
+  it('honors a learned SRP utility rule', () => {
+    expect(
+      resolveIntent({
+        amount: 180,
+        name: 'SRP',
+        learned_spend_category: 'utilities',
+        learned_intent: 'survival',
+      })
+    ).toBe('survival');
+  });
+
+  it('keeps landlord Zelle rent in survival', () => {
+    expect(
+      resolveIntent({
+        amount: 3000,
+        name: 'Zelle payment to GEOFFREY GASCOIGNE JPM99d4x9wx0',
+        category: 'RENT_AND_UTILITIES_RENT',
+      })
+    ).toBe('survival');
+  });
+
+  it('treats a linked Synchrony checking payoff as transfer', () => {
+    expect(
+      resolveIntent({
+        amount: 500,
+        name: 'Synchrony',
+        linked_card_payoff: true,
+      })
+    ).toBe('transfer');
+  });
+
   it('defaults discretionary keywords to creep', () => {
     expect(
       resolveIntent({

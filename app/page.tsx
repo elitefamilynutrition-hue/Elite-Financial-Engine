@@ -63,6 +63,7 @@ function DashboardContent() {
 
   const [accounts, setAccounts] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [classificationRules, setClassificationRules] = useState<any[]>([]);
   const [auditReport, setAuditReport] = useState<string | null>(null);
   const [baselineTelemetry, setBaselineTelemetry] = useState<any>(null);
   const [freshness, setFreshness] = useState<DashboardFreshness | null>(null);
@@ -306,6 +307,7 @@ function DashboardContent() {
       if (payload.user_id) setUserId(payload.user_id);
       setAccounts(payload.accounts || []);
       setTransactions(payload.recent_transactions || []);
+      setClassificationRules(payload.classification_rules || []);
       if (payload.freshness) setFreshness(payload.freshness);
       if (payload.telemetry) setBaselineTelemetry(payload.telemetry);
       if (payload.burn?.buckets) setBurnBuckets(payload.burn.buckets);
@@ -1163,6 +1165,7 @@ function DashboardContent() {
         {currentTab === 'ledger' && (
           <RecentTransactionsPanel
             transactions={transactions}
+            rules={classificationRules}
             onOverrideSaved={fetchDashboardData}
           />
         )}

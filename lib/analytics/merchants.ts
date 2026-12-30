@@ -114,11 +114,16 @@ export function isCardPayoffTransfer(
   const blob = merchantBlob(name, merchantName);
   if (!blob.trim()) return false;
 
+  if (isP2PName(name, merchantName)) return false;
+
   if (blob.includes('payment thank you') || blob.includes('autopay')) return true;
   if (blob.includes('credit card payment')) return true;
-  if (/\bepayment\b/.test(blob) || blob.includes('e payment')) return true;
+  if (/\bepayment\b/.test(blob) || /\be-?payment\b/.test(blob)) return true;
 
-  const hasCardBrand = CARD_BRAND_HINTS.some((b) => blob.includes(b));
+  const hasCardBrand = CARD_BRAND_HINTS.some((brand) => {
+    const escaped = brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\b${escaped}\\b`).test(blob);
+  });
   const cat = (category || '').toUpperCase();
   const loanPfc = cat.includes('LOAN_PAYMENTS');
 
@@ -144,13 +149,122 @@ export function isCardPayoffTransfer(
   return false;
 }
 
-/** Stable key for same-merchant credit/debit netting. */
+const P2P_PREFIX =
+  /^(zelle|venmo|paypal|cash app|square cash|apple cash)\s+(payment\s+)?(to|from)\s+/i;
+
+export function isP2PName(name?: string | null, merchantName?: string | null): boolean {
+  const blob = merchantBlob(name, merchantName);
+  return (
+    blob.includes('zelle') ||
+    blob.includes('venmo') ||
+    blob.includes('paypal') ||
+    blob.includes('cash app') ||
+    blob.includes('apple cash')
+  );
+}
+
+/** Drop confirmation codes so Zelle/P2P rows collapse to the person. */
+export function stripPaymentNoise(raw: string): string {
+  return raw
+    .replace(P2P_PREFIX, '')
+    .replace(/\b(jpm|conf|confirmation|ref|id)[a-z0-9]{4,}\b/gi, ' ')
+    .replace(/\b[a-z]*\d[a-z0-9]{6,}\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function titleCaseMerchant(raw: string): string {
+  return raw
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+/** Stable key for same-merchant credit/debit netting and learned rules. */
 export function merchantNetKey(name?: string | null, merchantName?: string | null): string {
-  const preferred = normalizeMerchantKey(merchantName || name || '');
+  const preferred = stripPaymentNoise(normalizeMerchantKey(merchantName || name || ''));
   // Collapse "ROOT INSURANCE" / "Root Insurance" variants.
   if (preferred.includes('root')) return 'root insurance';
   if (preferred.includes('costco')) return 'costco';
   if (preferred.includes('bridgecrest')) return 'bridgecrest';
   if (preferred.includes('learning experience')) return 'the learning experience';
+  if (/\bsrp\b/.test(preferred) || preferred.includes('salt river')) return 'srp';
   return preferred || 'unknown';
+}
+
+export function merchantDisplayName(name?: string | null, merchantName?: string | null): string {
+  const key = merchantNetKey(name, merchantName);
+  if (key === 'unknown') return merchantName || name || 'Unknown';
+  if (isP2PName(name, merchantName) || key.split(' ').length >= 2) {
+    return titleCaseMerchant(key);
+  }
+  return merchantName || titleCaseMerchant(key);
+}
+
+export interface LinkedAccountHint {
+  plaid_account_id?: string | null;
+  account_type?: string | null;
+  account_name?: string | null;
+  custom_name?: string | null;
+  account_subtype?: string | null;
+}
+
+function accountBlob(account: LinkedAccountHint): string {
+  return `${account.custom_name || ''} ${account.account_name || ''} ${account.account_subtype || ''}`.toLowerCase();
+}
+
+/**
+ * Checking outflow that pays a linked credit card, even when the bank only
+ * writes the card brand ("Synchrony"). Card-side purchases stay categorized.
+ */
+export function isLinkedCardPayoff(
+  tx: {
+    name?: string | null;
+    merchant_name?: string | null;
+    account_id?: string | null;
+  },
+  accounts: LinkedAccountHint[]
+): boolean {
+  if (!accounts.length) return false;
+  const source = accounts.find((a) => a.plaid_account_id && a.plaid_account_id === tx.account_id);
+  const sourceType = (source?.account_type || '').toLowerCase();
+  if (sourceType && sourceType !== 'depository') return false;
+
+  const blob = merchantBlob(tx.name, tx.merchant_name);
+  if (!blob.trim()) return false;
+
+  const credits = accounts.filter((a) => (a.account_type || '').toLowerCase() === 'credit');
+  for (const card of credits) {
+    const label = accountBlob(card);
+    if (!label.trim()) continue;
+    const tokens = label
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 4 && !['card', 'credit', 'visa', 'account'].includes(t));
+    if (tokens.some((token) => blob.includes(token))) return true;
+    if (CARD_BRAND_HINTS.some((brand) => label.includes(brand) && blob.includes(brand))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Depository bill-pay that only names the card issuer. */
+export function isBareCardBrandPayoff(
+  name?: string | null,
+  merchantName?: string | null,
+  accountType?: string | null
+): boolean {
+  if ((accountType || '').toLowerCase() !== 'depository') return false;
+  const blob = merchantBlob(name, merchantName);
+  if (!blob.trim()) return false;
+  const hasBrand = CARD_BRAND_HINTS.some((b) => blob.includes(b));
+  if (!hasBrand) return false;
+  const leftover = CARD_BRAND_HINTS.reduce(
+    (text, brand) => text.split(brand).join(' '),
+    blob
+  )
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  return leftover.length === 0 || /\b(pmt|pymt|payment|autopay|epay)\b/.test(blob);
 }

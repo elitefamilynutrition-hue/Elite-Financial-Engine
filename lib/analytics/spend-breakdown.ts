@@ -3,18 +3,25 @@
  */
 
 import { isWithinWindow, countsTowardCategoryBurn, resolveIntent } from '@/lib/analytics/intent';
-import { merchantNetKey } from '@/lib/analytics/merchants';
+import { merchantDisplayName, merchantNetKey } from '@/lib/analytics/merchants';
 import {
   netSurvivalSpend,
   SURVIVAL_NET_WINDOW_DAYS,
   type NamedSinkingFund,
   type NettableTx,
 } from '@/lib/analytics/survival-netting';
+import type { ClassificationRule, ReimbursementAllocation } from '@/lib/analytics/classification';
+import {
+  applyExplicitReimbursement,
+  applyPersonPool,
+  remainingCreditPools,
+} from '@/lib/analytics/split-netting';
 
 export interface SpendContributor {
   merchant_key: string;
   display_name: string;
   amount: number;
+  monthly_amount?: number;
   pct: number;
   count: number;
   intent: 'survival' | 'creep' | 'offense' | 'transfer';
@@ -33,6 +40,11 @@ interface TxLike {
   exclude_from_burn?: boolean | null;
   override_reason?: string | null;
   pending?: boolean | null;
+  id?: string;
+  reimbursement_tx_id?: string | null;
+  reimbursed_amount?: number | null;
+  user_spend_category?: string | null;
+  learned_spend_category?: string | null;
 }
 
 function round2(n: number): number {
@@ -65,18 +77,24 @@ export function summarizeSurvivalContributors(
     limit?: number;
     windowDays?: number;
     sinkingFunds?: NamedSinkingFund[];
+    rules?: ClassificationRule[];
+    reimbursements?: ReimbursementAllocation[];
   }
 ): { total: number; contributors: SpendContributor[] } {
   const limit = opts?.limit ?? 8;
   const netted = netSurvivalSpend(transactions as NettableTx[], opts?.sinkingFunds || [], {
     now: opts?.now,
     windowDays: opts?.windowDays ?? SURVIVAL_NET_WINDOW_DAYS,
+    rules: opts?.rules,
+    reimbursements: opts?.reimbursements,
   });
+  const monthlyFactor = netted.covered_days > 0 ? netted.covered_days / 30 : 1;
 
   const contributors: SpendContributor[] = netted.merchant_nets.slice(0, limit).map((m) => ({
     merchant_key: m.merchant_key,
     display_name: m.display_name,
     amount: m.amount,
+    monthly_amount: round2(m.amount / monthlyFactor),
     pct: netted.survival_spend > 0 ? round2((m.amount / netted.survival_spend) * 100) : 0,
     count: m.count,
     intent: 'survival' as const,
@@ -88,7 +106,13 @@ export function summarizeSurvivalContributors(
 /** Merchants feeding Category Burn (survival + creep, trailing window). */
 export function summarizeBurnContributors(
   transactions: TxLike[],
-  opts?: { now?: Date; limit?: number; windowDays?: number }
+  opts?: {
+    now?: Date;
+    limit?: number;
+    windowDays?: number;
+    rules?: ClassificationRule[];
+    reimbursements?: ReimbursementAllocation[];
+  }
 ): {
   total: number;
   survival_total: number;
@@ -109,19 +133,34 @@ export function summarizeBurnContributors(
   let survivalTotal = 0;
   let creepTotal = 0;
 
-  for (const tx of transactions) {
-    if (!isWithinWindow(tx.date, windowStart)) continue;
+  const inWindow = transactions.filter((tx) => isWithinWindow(tx.date, windowStart));
+  const leftover = remainingCreditPools(inWindow, opts?.reimbursements || []);
+  const creditById = leftover.byId;
+  const creditByKey = leftover.byKey;
+  const rules = opts?.rules || [];
+
+  for (const tx of inWindow) {
     if (!countsTowardCategoryBurn(tx)) continue;
-    const amt = Number(tx.amount || 0);
+    let amt = Number(tx.amount || 0);
     if (amt <= 0) continue;
+    const explicit = applyExplicitReimbursement(tx, amt, creditById);
+    amt = explicit.net;
+    const key = merchantNetKey(tx.name, tx.merchant_name);
+    const available = creditByKey.get(key) || 0;
+    if (amt > 0.009 && available > 0) {
+      const applied = Math.min(amt, available);
+      amt -= applied;
+      creditByKey.set(key, available - applied);
+    }
+    amt = applyPersonPool(tx, amt, rules, creditByKey).net;
+    if (amt <= 0.009) continue;
     const intent = resolveIntent(tx);
     total += amt;
     if (intent === 'creep') creepTotal += amt;
     else survivalTotal += amt;
 
-    const key = merchantNetKey(tx.name, tx.merchant_name);
     const g = groups.get(key) || {
-      name: tx.merchant_name || tx.name || key,
+      name: merchantDisplayName(tx.name, tx.merchant_name),
       amount: 0,
       count: 0,
       intent: intent === 'creep' ? 'creep' : 'survival',

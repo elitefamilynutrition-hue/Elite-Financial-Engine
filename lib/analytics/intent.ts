@@ -14,9 +14,10 @@ import {
   isCreepMerchantHint,
   isInsuranceMerchant,
   isLoanAccountTransfer,
+  isP2PName,
   isSurvivalMerchantHint,
 } from '@/lib/analytics/merchants';
-import { pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
+import { intentFromSpendCategory, pfcPrimaryFromCategory } from '@/lib/analytics/category-buckets';
 
 export type TransactionIntent = 'survival' | 'creep' | 'offense' | 'transfer';
 
@@ -35,13 +36,22 @@ export interface ClassifiableTransaction {
   exclude_from_burn?: boolean | null;
   override_reason?: string | null;
   pending?: boolean | null;
+  user_spend_category?: string | null;
+  learned_spend_category?: string | null;
+  learned_intent?: string | null;
+  linked_card_payoff?: boolean | null;
+  reimbursed_amount?: number | null;
 }
 
 /** Effective category string for analytics (user override wins). */
 export function effectiveCategory(tx: {
   category?: string | null;
   user_category_override?: string | null;
+  user_spend_category?: string | null;
+  learned_spend_category?: string | null;
 }): string | null {
+  const spend = (tx.user_spend_category || tx.learned_spend_category || '').trim();
+  if (spend) return spend;
   const override = (tx.user_category_override || '').trim();
   if (override) return override;
   const raw = (tx.category || '').trim();
@@ -200,6 +210,7 @@ export function isInternalTransfer(tx: ClassifiableTransaction): boolean {
   if (asIntent(tx.user_intent_override) === 'transfer') return true;
   if (asIntent(tx.transaction_intent) === 'transfer') return true;
   if (isLoanAccountTransfer(tx.name, tx.merchant_name)) return true;
+  if (tx.linked_card_payoff) return true;
   if (isCardPayoffTransfer(tx.name, tx.merchant_name, effectiveCategory(tx))) return true;
   const cat = (effectiveCategory(tx) || '').toUpperCase();
   if (PLAID_TRANSFER_CATEGORIES.some((c) => cat.includes(c))) {
@@ -231,6 +242,11 @@ export function computeSystemIntent(tx: ClassifiableTransaction): TransactionInt
     user_intent_override: null,
     exclude_from_burn: null,
     override_reason: null,
+    user_spend_category: null,
+    learned_spend_category: null,
+    learned_intent: null,
+    linked_card_payoff: null,
+    reimbursed_amount: null,
   });
 }
 
@@ -242,8 +258,20 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
   const override = asIntent(tx.user_intent_override);
   if (override) return override;
 
-  // Reimbursed / business without an explicit intent → treat as transfer (non-lifestyle).
-  if (tx.override_reason === 'reimbursed' || tx.override_reason === 'business') {
+  const fromUserSpend = intentFromSpendCategory(tx.user_spend_category);
+  if (fromUserSpend) return fromUserSpend;
+
+  const learned = asIntent(tx.learned_intent);
+  if (learned) return learned;
+
+  const fromLearnedSpend = intentFromSpendCategory(tx.learned_spend_category);
+  if (fromLearnedSpend) return fromLearnedSpend;
+
+  // Partial splits stay in the original spend bucket; only unmatched full reimbursements drop out.
+  if (
+    (tx.override_reason === 'reimbursed' || tx.override_reason === 'business') &&
+    !(Number(tx.reimbursed_amount || 0) > 0)
+  ) {
     return 'transfer';
   }
 
@@ -255,7 +283,7 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
   }
 
   // Paying the credit card ≠ new spend (charges already categorized on the card).
-  if (isCardPayoffTransfer(tx.name, tx.merchant_name, category)) {
+  if (tx.linked_card_payoff || isCardPayoffTransfer(tx.name, tx.merchant_name, category)) {
     return 'transfer';
   }
 
@@ -273,14 +301,17 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
   if (isSurvivalMerchantHint(tx.name, tx.merchant_name)) return 'survival';
 
   // Prefer live PFC inference over a possibly stale synced transaction_intent.
+  // P2P rent / split payments are often tagged TRANSFER_OUT; keep them classifiable.
   const fromCategory = inferIntentFromCategory(category);
-  if (fromCategory) return fromCategory;
+  if (fromCategory && !(fromCategory === 'transfer' && isP2PName(tx.name, tx.merchant_name))) {
+    return fromCategory;
+  }
 
   const explicit = asIntent(tx.transaction_intent);
   if (explicit) return explicit;
 
-  if (tx.is_internal_transfer) return 'transfer';
-  if (isInternalTransfer(tx)) return 'transfer';
+  if (tx.is_internal_transfer && !isP2PName(tx.name, tx.merchant_name)) return 'transfer';
+  if (isInternalTransfer(tx) && !isP2PName(tx.name, tx.merchant_name)) return 'transfer';
   if (matchesAny(tx, DISCRETIONARY_KEYWORDS)) return 'creep';
 
   return 'survival';
@@ -288,8 +319,12 @@ export function resolveIntent(tx: ClassifiableTransaction): TransactionIntent {
 
 /** Excluded from Category Burn and Survival Floor analytics. */
 export function isExcludedFromBurn(tx: ClassifiableTransaction): boolean {
-  if (tx.exclude_from_burn) return true;
+  if (Number(tx.reimbursed_amount || 0) > 0 && tx.override_reason === 'reimbursed') {
+    return false;
+  }
+  if (tx.exclude_from_burn && !(Number(tx.reimbursed_amount || 0) > 0)) return true;
   const reason = tx.override_reason;
+  if (reason === 'reimbursed' && Number(tx.reimbursed_amount || 0) > 0) return false;
   return reason === 'one_off' || reason === 'reimbursed' || reason === 'business';
 }
 

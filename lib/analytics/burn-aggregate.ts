@@ -1,10 +1,17 @@
 import {
   resolveCategoryBucketId,
   bucketLabel,
+  normalizeBucketId,
   type CategoryBucketId,
 } from '@/lib/analytics/category-buckets';
 import { effectiveCategory, isExcludedFromBurn, resolveIntent } from '@/lib/analytics/intent';
 import { isInsuranceMerchant, merchantNetKey, normalizeMerchantKey } from '@/lib/analytics/merchants';
+import { resolveSpendCategory, type ClassificationRule, type ReimbursementAllocation } from '@/lib/analytics/classification';
+import {
+  applyExplicitReimbursement,
+  applyPersonPool,
+  remainingCreditPools,
+} from '@/lib/analytics/split-netting';
 
 export interface BurnTx {
   id: string;
@@ -22,6 +29,11 @@ export interface BurnTx {
   override_reason?: string | null;
   pending?: boolean | null;
   reimbursement_tx_id?: string | null;
+  user_spend_category?: string | null;
+  learned_spend_category?: string | null;
+  learned_intent?: string | null;
+  linked_card_payoff?: boolean | null;
+  reimbursed_amount?: number | null;
 }
 
 export interface BurnBucketRow {
@@ -47,7 +59,10 @@ function isInsurerTx(tx: BurnTx): boolean {
 }
 
 function effectiveBucketId(tx: BurnTx): CategoryBucketId {
-  if (isInsurerTx(tx)) return 'essentials';
+  if (tx.user_spend_category || tx.learned_spend_category) {
+    return normalizeBucketId(resolveSpendCategory(tx)) || 'other';
+  }
+  if (isInsurerTx(tx)) return 'insurance';
   return resolveCategoryBucketId(effectiveCategory(tx));
 }
 
@@ -73,7 +88,8 @@ function isBurnOutflow(tx: BurnTx): boolean {
 export function aggregateCategoryBurn(
   transactions: BurnTx[],
   liveAccountIds: Set<string>,
-  windowDays = 30
+  windowDays = 30,
+  opts?: { rules?: ClassificationRule[]; reimbursements?: ReimbursementAllocation[] }
 ): { operationalBurn: number; buckets: BurnBucketRow[] } {
   const since = new Date();
   since.setDate(since.getDate() - windowDays);
@@ -86,17 +102,10 @@ export function aggregateCategoryBurn(
     return !Number.isNaN(d.getTime()) && d >= since;
   });
 
-  // Credits by merchant for netting (Plaid: negative = inflow).
-  const creditByMerchant = new Map<string, number>();
-  const creditById = new Map<string, number>();
-  for (const tx of inWindow) {
-    const amt = Number(tx.amount || 0);
-    if (amt >= 0 || tx.pending) continue;
-    const abs = Math.abs(amt);
-    creditById.set(tx.id, abs);
-    const key = merchantNetKey(tx.name, tx.merchant_name);
-    creditByMerchant.set(key, (creditByMerchant.get(key) || 0) + abs);
-  }
+  const leftoverCredits = remainingCreditPools(inWindow, opts?.reimbursements || []);
+  const creditByMerchant = leftoverCredits.byKey;
+  const creditById = leftoverCredits.byId;
+  const rules = opts?.rules || [];
 
   // Cross-account outflow dedupe + burn eligibility (prefer live-account rows already in list).
   const seen = new Set<string>();
@@ -117,18 +126,8 @@ export function aggregateCategoryBurn(
     const rawAmt = Number(tx.amount || 0);
     let netAmt = rawAmt;
 
-    // Linked reimbursement id first (deterministic), then same-merchant credit pool.
-    if (tx.reimbursement_tx_id) {
-      const linked = creditById.get(tx.reimbursement_tx_id) || 0;
-      if (linked > 0) {
-        const applied = Math.min(netAmt, linked);
-        netAmt -= applied;
-        creditById.set(tx.reimbursement_tx_id, linked - applied);
-        const mKeyLinked = merchantNetKey(tx.name, tx.merchant_name);
-        const pool = creditByMerchant.get(mKeyLinked) || 0;
-        if (pool > 0) creditByMerchant.set(mKeyLinked, Math.max(0, pool - applied));
-      }
-    }
+    const explicit = applyExplicitReimbursement(tx, netAmt, creditById);
+    netAmt = explicit.net;
 
     const mKey = merchantNetKey(tx.name, tx.merchant_name);
     const available = creditByMerchant.get(mKey) || 0;
@@ -137,6 +136,9 @@ export function aggregateCategoryBurn(
       netAmt -= applied;
       creditByMerchant.set(mKey, available - applied);
     }
+
+    const pooled = applyPersonPool(tx, netAmt, rules, creditByMerchant);
+    netAmt = pooled.net;
     if (netAmt <= 0.009) continue;
 
     const bucketId = effectiveBucketId(tx);

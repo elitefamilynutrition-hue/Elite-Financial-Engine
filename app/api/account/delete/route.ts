@@ -19,6 +19,8 @@ const TENANT_TABLES = [
   'financial_accounts',
   'manual_accounts',
   'user_custom_categorization_rules',
+  'classification_rules',
+  'transaction_reimbursements',
   'user_financial_profiles',
   'plaid_items',
 ] as const;

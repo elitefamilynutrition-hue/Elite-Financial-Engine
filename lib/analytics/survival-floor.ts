@@ -6,6 +6,7 @@ import {
   type SurvivalCorrelationGroup,
   type SurvivalCorrelationProposal,
 } from '@/lib/analytics/survival-netting';
+import type { ClassificationRule, ReimbursementAllocation } from '@/lib/analytics/classification';
 
 /**
  * The Survival Floor: how much cash the user needs to survive `targetMonths`
@@ -73,17 +74,23 @@ export function computeSurvivalFloor({
   targetMonths = DEFAULT_TARGET_MONTHS,
   now = new Date(),
   dismissals,
+  rules,
+  reimbursements,
 }: {
   transactions: NettableTx[];
   sinkingFunds: SinkingFund[];
   targetMonths?: number | null;
   now?: Date;
   dismissals?: CorrelationDismissal[];
+  rules?: ClassificationRule[];
+  reimbursements?: ReimbursementAllocation[];
 }): SurvivalFloorResult {
   const netted = netSurvivalSpend(transactions, sinkingFunds, {
     now,
     windowDays: SURVIVAL_WINDOW_DAYS,
     dismissals,
+    rules,
+    reimbursements,
   });
 
   const baseMonthlyBurn = netted.survival_spend / (netted.covered_days / 30);

@@ -109,6 +109,49 @@ describe('netSurvivalSpend', () => {
     expect(result.correlation_groups[0]?.candidates.length).toBeGreaterThan(0);
   });
 
+  it('groups landlord Zelle rows and nets a half daycare reimbursement', () => {
+    const result = netSurvivalSpend(
+      [
+        {
+          id: 'rent-1',
+          amount: 3000,
+          date: daysAgo(20),
+          name: 'Zelle payment to GEOFFREY GASCOIGNE JPM99d4x9wx0',
+          category: 'RENT_AND_UTILITIES_RENT',
+        },
+        {
+          id: 'rent-2',
+          amount: 3000,
+          date: daysAgo(5),
+          name: 'Zelle payment to GEOFFREY GASCOIGNE JPM99d1s42cp',
+          category: 'RENT_AND_UTILITIES_RENT',
+        },
+        {
+          id: 'tle-1',
+          amount: 1138,
+          date: daysAgo(8),
+          name: 'The Learning Experience',
+          category: 'GENERAL_SERVICES_CHILDCARE',
+          reimbursed_amount: 569,
+        },
+        {
+          id: 'nicole-1',
+          amount: -569,
+          date: daysAgo(7),
+          name: 'Zelle payment from NICOLE CANNELL JPM99zzzz111',
+        },
+      ],
+      [],
+      {
+        reimbursements: [{ outflow_tx_id: 'tle-1', inflow_tx_id: 'nicole-1', amount: 569 }],
+      }
+    );
+    const rent = result.merchant_nets.find((row) => row.merchant_key === 'geoffrey gascoigne');
+    expect(rent?.count).toBe(2);
+    expect(rent?.amount).toBe(6000);
+    expect(result.survival_spend).toBe(6569);
+  });
+
   it('hides proposals after whole-outflow dismissal', () => {
     const result = netSurvivalSpend(
       [

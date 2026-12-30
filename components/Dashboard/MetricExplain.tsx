@@ -103,6 +103,7 @@ export function ContributorList({
     merchant_key: string;
     display_name: string;
     amount: number;
+    monthly_amount?: number;
     pct: number;
     count: number;
     intent?: string;
@@ -125,8 +126,18 @@ export function ContributorList({
                 </p>
               </div>
               <div className="text-right shrink-0 font-mono text-zinc-400">
-                <p>${r.amount.toLocaleString('en-US', { maximumFractionDigits: 0 })}</p>
-                <p className="text-[10px] text-zinc-600">{r.pct.toFixed(0)}%</p>
+                <p>
+                  $
+                  {(r.monthly_amount ?? r.amount).toLocaleString('en-US', {
+                    maximumFractionDigits: 0,
+                  })}
+                  {r.monthly_amount != null ? '/mo' : ''}
+                </p>
+                <p className="text-[10px] text-zinc-600">
+                  {r.monthly_amount != null
+                    ? `$${r.amount.toLocaleString('en-US', { maximumFractionDigits: 0 })} window · ${r.pct.toFixed(0)}%`
+                    : `${r.pct.toFixed(0)}%`}
+                </p>
               </div>
             </li>
           ))}

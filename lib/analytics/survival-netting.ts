@@ -10,9 +10,17 @@ import {
 } from '@/lib/analytics/intent';
 import {
   isInsuranceMerchant,
+  isP2PName,
+  merchantDisplayName,
   merchantNetKey,
   normalizeMerchantKey,
 } from '@/lib/analytics/merchants';
+import type { ClassificationRule, ReimbursementAllocation } from '@/lib/analytics/classification';
+import {
+  applyExplicitReimbursement,
+  applyPersonPool,
+  remainingCreditPools,
+} from '@/lib/analytics/split-netting';
 /** Keep in sync with survival-floor DEFAULT window (avoid circular import). */
 export const SURVIVAL_NET_WINDOW_DAYS = 90;
 
@@ -32,6 +40,11 @@ export interface NettableTx {
   pending?: boolean | null;
   reimbursement_tx_id?: string | null;
   account_id?: string | null;
+  user_spend_category?: string | null;
+  learned_spend_category?: string | null;
+  learned_intent?: string | null;
+  linked_card_payoff?: boolean | null;
+  reimbursed_amount?: number | null;
 }
 
 export interface NamedSinkingFund {
@@ -165,7 +178,8 @@ function pushProposalsForOutflow(
   for (const credit of creditRows) {
     if (usedCreditIds.has(credit.id)) continue;
     if (credit.key === mKey) continue; // strong same-merchant path handles these
-    if (!amountClose(net, credit.amount)) continue;
+    const halfMatch = amountClose(net / 2, credit.amount) || amountClose(net, credit.amount / 2);
+    if (!amountClose(net, credit.amount) && !(halfMatch && isP2PName(credit.name))) continue;
     if (daysBetween(tx.date || '', credit.date) > 60) continue;
 
     const nameHit =
@@ -232,6 +246,8 @@ export function netSurvivalSpend(
     windowDays?: number;
     dismissals?: CorrelationDismissal[];
     maxCandidatesPerOutflow?: number;
+    rules?: ClassificationRule[];
+    reimbursements?: ReimbursementAllocation[];
   }
 ): NettedSurvivalResult {
   const now = opts?.now ?? new Date();
@@ -244,10 +260,13 @@ export function netSurvivalSpend(
   const insurancePadActive = sinkingFundCoversInsurance(sinkingFunds);
 
   const inWindow = transactions.filter((tx) => isWithinWindow(tx.date, windowStart));
+  const rules = opts?.rules ?? [];
+  const reimbursements = opts?.reimbursements ?? [];
+  const leftoverCredits = remainingCreditPools(inWindow, reimbursements);
 
   // Credits (Plaid negative = money in) — any account, for cross-account refunds.
-  const creditById = new Map<string, number>();
-  const creditByMerchant = new Map<string, number>();
+  const creditById = leftoverCredits.byId;
+  const creditByMerchant = leftoverCredits.byKey;
   const creditRows: {
     id: string;
     amount: number;
@@ -260,15 +279,14 @@ export function netSurvivalSpend(
     if (tx.pending) continue;
     const amt = Number(tx.amount || 0);
     if (amt >= 0) continue;
-    const abs = Math.abs(amt);
     const id = tx.id || '';
+    const leftover = id ? creditById.get(id) || 0 : Math.abs(amt);
+    if (leftover <= 0) continue;
     const key = merchantNetKey(tx.name, tx.merchant_name);
-    const name = tx.merchant_name || tx.name || key;
+    const name = tx.merchant_name || tx.name || merchantDisplayName(tx.name, tx.merchant_name);
     const date = tx.date || '';
-    if (id) creditById.set(id, (creditById.get(id) || 0) + abs);
-    creditByMerchant.set(key, (creditByMerchant.get(key) || 0) + abs);
     if (id) {
-      creditRows.push({ id, amount: abs, date, name, key });
+      creditRows.push({ id, amount: leftover, date, name, key });
     }
   }
 
@@ -309,19 +327,10 @@ export function netSurvivalSpend(
 
     let net = raw;
 
-    // Explicit user-linked reimbursement.
-    if (tx.reimbursement_tx_id) {
-      const linked = creditById.get(tx.reimbursement_tx_id) || 0;
-      if (linked > 0) {
-        const applied = Math.min(net, linked);
-        net -= applied;
-        creditNetted += applied;
-        creditById.set(tx.reimbursement_tx_id, linked - applied);
-        usedCreditIds.add(tx.reimbursement_tx_id);
-        const pool = creditByMerchant.get(mKey) || 0;
-        if (pool > 0) creditByMerchant.set(mKey, Math.max(0, pool - applied));
-      }
-    }
+    const explicit = applyExplicitReimbursement(tx, net, creditById);
+    net = explicit.net;
+    creditNetted += explicit.applied;
+    if (tx.reimbursement_tx_id) usedCreditIds.add(tx.reimbursement_tx_id);
 
     // Same-merchant credit pool (cross-account Root charge ↔ Root refund).
     const available = creditByMerchant.get(mKey) || 0;
@@ -332,6 +341,10 @@ export function netSurvivalSpend(
       creditByMerchant.set(mKey, available - applied);
     }
 
+    const pooled = applyPersonPool(tx, net, rules, creditByMerchant);
+    net = pooled.net;
+    creditNetted += pooled.applied;
+
     if (net <= 0.009) continue;
 
     // Uncertain correlations → ask user (do not auto-net).
@@ -339,7 +352,7 @@ export function netSurvivalSpend(
       pushProposalsForOutflow(tx, net, mKey, creditRows, usedCreditIds, proposals);
     }
 
-    const display = tx.merchant_name || tx.name || mKey;
+    const display = merchantDisplayName(tx.name, tx.merchant_name);
     const g = merchantMap.get(mKey) || { name: display, amount: 0, count: 0 };
     g.amount += net;
     g.count += 1;

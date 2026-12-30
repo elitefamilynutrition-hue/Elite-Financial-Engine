@@ -565,7 +565,7 @@ export default function BaselineMatrixSection({
             )}
 
             <ContributorList
-              title="What's inside (top survival merchants)"
+              title="What's inside (monthly share of top survival merchants)"
               rows={
                 Array.isArray(baselineTelemetry.survival_matrix.top_merchants)
                   ? baselineTelemetry.survival_matrix.top_merchants

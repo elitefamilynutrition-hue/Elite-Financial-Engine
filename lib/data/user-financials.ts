@@ -1,4 +1,7 @@
 import { getServiceSupabase } from '@/lib/supabase-admin';
+import { annotateTransactions } from '@/lib/analytics/classification';
+import { loadClassificationState } from '@/lib/data/classification-state';
+import type { ClassificationState } from '@/lib/analytics/classification';
 
 /**
  * One loader for everything the analytics need, always scoped to a single
@@ -55,6 +58,7 @@ export interface TransactionRow {
   date: string | null;
   category: string | null;
   user_category_override?: string | null;
+  user_spend_category?: string | null;
   pending: boolean | null;
   transaction_intent: string | null;
   is_internal_transfer: boolean | null;
@@ -130,6 +134,7 @@ export interface UserFinancials {
   }[];
   profile: FinancialProfile | null;
   latestPaystub: PaystubRecord | null;
+  classification: ClassificationState;
 }
 
 export const TRANSACTION_LOOKBACK_DAYS = 180;
@@ -170,7 +175,9 @@ export async function loadUserFinancials(userId: string): Promise<UserFinancials
   const accounts = (accountsRes.data || []) as FinancialAccount[];
   const accountIds = accounts.map((account) => account.plaid_account_id).filter(Boolean);
 
-  const transactions = accountIds.length > 0 ? await fetchTransactions(userId, accountIds, sinceIso) : [];
+  const rawTransactions = accountIds.length > 0 ? await fetchTransactions(userId, accountIds, sinceIso) : [];
+  const classification = await loadClassificationState(userId);
+  const transactions = annotateTransactions(rawTransactions, classification, accounts);
 
   return {
     accounts,
@@ -179,6 +186,7 @@ export async function loadUserFinancials(userId: string): Promise<UserFinancials
     sinkingFunds: sinkingRes.data || [],
     profile: (profileRes.data as FinancialProfile | null) ?? null,
     latestPaystub: (paystubRes.data as PaystubRecord | null) ?? null,
+    classification,
   };
 }
 

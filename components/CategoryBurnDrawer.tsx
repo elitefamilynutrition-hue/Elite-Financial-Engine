@@ -5,32 +5,36 @@ import { formatCategoryLabel } from '@/lib/format/category-label';
 import {
   bucketLabel,
   categoryMatchesBucket,
-  CATEGORY_BUCKETS,
   type CategoryBucketId,
 } from '@/lib/analytics/category-buckets';
 import { isInsuranceMerchant } from '@/lib/analytics/merchants';
 import { IntentAxisLegend } from '@/components/Dashboard/IntentAxisLegend';
+import { TransactionEditor } from '@/components/TransactionEditor';
+import { resolveSpendCategory } from '@/lib/analytics/classification';
 import {
   effectiveCategory,
   resolveIntent,
-  type OverrideReason,
-  type TransactionIntent,
 } from '@/lib/analytics/intent';
 
 function matchesBurnBucket(
   tx: {
     category?: string | null;
     user_category_override?: string | null;
+    user_spend_category?: string | null;
+    learned_spend_category?: string | null;
     name?: string | null;
     merchant_name?: string | null;
   },
   bucketId: CategoryBucketId
 ): boolean {
+  if (tx.user_spend_category || tx.learned_spend_category) {
+    return resolveSpendCategory(tx) === bucketId;
+  }
   const cat = effectiveCategory(tx);
   if (isInsuranceMerchant(tx.name, tx.merchant_name) || (cat || '').toUpperCase().includes('INSURANCE')) {
-    return bucketId === 'essentials';
+    return bucketId === 'insurance';
   }
-  return categoryMatchesBucket(cat, bucketId);
+  return categoryMatchesBucket(cat, bucketId) || resolveSpendCategory(tx) === bucketId;
 }
 
 export interface BurnDrawerTransaction {
@@ -38,6 +42,9 @@ export interface BurnDrawerTransaction {
   amount: number;
   category: string | null;
   user_category_override?: string | null;
+  user_spend_category?: string | null;
+  learned_spend_category?: string | null;
+  learned_intent?: string | null;
   date: string;
   name: string;
   merchant_name?: string | null;
@@ -48,6 +55,7 @@ export interface BurnDrawerTransaction {
   exclude_from_burn?: boolean | null;
   override_reason?: string | null;
   pending?: boolean | null;
+  reimbursed_amount?: number | null;
 }
 
 interface CategoryBurnDrawerProps {
@@ -69,7 +77,7 @@ export function CategoryBurnDrawer({
 }: CategoryBurnDrawerProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [linkForId, setLinkForId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [windowDays, setWindowDays] = useState<(typeof WINDOW_OPTIONS)[number]>(120);
   const [merchantQuery, setMerchantQuery] = useState('');
 
@@ -122,7 +130,7 @@ export function CategoryBurnDrawer({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Override failed');
-      setLinkForId(null);
+      setOpenId(null);
       onOverrideSaved();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Override failed');
@@ -221,122 +229,25 @@ export function CategoryBurnDrawer({
                   ) : null}
                 </div>
 
-                <label className="block text-[10px] text-zinc-500 pt-1">
-                  Move to category
-                  <select
-                    disabled={busy}
-                    defaultValue=""
-                    onChange={(e) => {
-                      const value = e.target.value as CategoryBucketId | '';
-                      e.target.value = '';
-                      if (!value) return;
-                      void applyOverride(tx.id, { category_bucket: value });
-                    }}
-                    className="mt-1 w-full bg-zinc-900 border border-zinc-700 rounded-md px-2 py-1.5 text-[11px] text-zinc-200 disabled:opacity-40"
-                  >
-                    <option value="" disabled>
-                      Reassign burn bucket…
-                    </option>
-                    {CATEGORY_BUCKETS.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {(
-                    [
-                      ['one_off', 'One-off'],
-                      ['gift', 'Gift'],
-                      ['reimbursed', 'Reimbursed'],
-                      ['business', 'Business'],
-                    ] as [OverrideReason, string][]
-                  ).map(([reason, label]) => (
-                    <button
-                      key={reason}
-                      disabled={busy}
-                      onClick={() =>
-                        applyOverride(tx.id, {
-                          override_reason: reason,
-                          exclude_from_burn: true,
-                          user_intent_override:
-                            reason === 'reimbursed' || reason === 'business'
-                              ? 'transfer'
-                              : undefined,
-                        })
-                      }
-                      className="text-[10px] px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  {(['survival', 'creep', 'offense', 'transfer'] as TransactionIntent[]).map(
-                    (forced) => (
-                      <button
-                        key={forced}
-                        disabled={busy}
-                        onClick={() =>
-                          applyOverride(tx.id, {
-                            user_intent_override: forced,
-                            override_reason: 'miscategorized',
-                            exclude_from_burn: false,
-                          })
-                        }
-                        className="text-[10px] px-2 py-1 rounded border border-zinc-700 text-zinc-400 hover:bg-zinc-800 disabled:opacity-40"
-                      >
-                        → {forced}
-                      </button>
-                    )
-                  )}
-                  <button
-                    disabled={busy}
-                    onClick={() => setLinkForId(linkForId === tx.id ? null : tx.id)}
-                    className="text-[10px] px-2 py-1 rounded border border-indigo-700/60 text-indigo-300 hover:bg-indigo-950 disabled:opacity-40"
-                  >
-                    Link deposit
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => applyOverride(tx.id, { clear: true })}
-                    className="text-[10px] px-2 py-1 rounded border border-zinc-700 text-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
-                  >
-                    Reset
-                  </button>
-                </div>
-
-                {linkForId === tx.id && (
-                  <div className="mt-2 border-t border-zinc-800 pt-2 space-y-1.5">
-                    <p className="text-[10px] text-zinc-500 uppercase tracking-wider">
-                      Pick matching inflow (reimbursement)
-                    </p>
-                    {inflowCandidates.length === 0 ? (
-                      <p className="text-xs text-zinc-600">No inflows in recent feed.</p>
-                    ) : (
-                      inflowCandidates.map((inflow) => (
-                        <button
-                          key={inflow.id}
-                          disabled={busy}
-                          onClick={() =>
-                            applyOverride(tx.id, {
-                              override_reason: 'reimbursed',
-                              exclude_from_burn: true,
-                              user_intent_override: 'transfer',
-                              reimbursement_tx_id: inflow.id,
-                            })
-                          }
-                          className="w-full text-left text-xs px-2 py-1.5 rounded bg-zinc-900 border border-zinc-800 hover:border-indigo-600 text-zinc-300 disabled:opacity-40"
-                        >
-                          <span className="font-mono text-zinc-500">{inflow.date}</span>{' '}
-                          {inflow.name}{' '}
-                          <span className="text-emerald-400">
-                            ${Math.abs(Number(inflow.amount)).toFixed(2)}
-                          </span>
-                        </button>
-                      ))
-                    )}
-                  </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenId(openId === tx.id ? null : tx.id)}
+                  className="text-[10px] px-2 py-1 rounded border border-zinc-700 text-zinc-300"
+                >
+                  {openId === tx.id ? 'Close editor' : 'Edit / learn / split'}
+                </button>
+                {openId === tx.id && (
+                  <TransactionEditor
+                    tx={tx}
+                    inflows={inflowCandidates.map((inflow) => ({
+                      id: inflow.id,
+                      date: inflow.date,
+                      name: inflow.name,
+                      amount: Number(inflow.amount),
+                    }))}
+                    busy={busy}
+                    onApply={(payload) => applyOverride(tx.id, payload)}
+                  />
                 )}
               </div>
             );

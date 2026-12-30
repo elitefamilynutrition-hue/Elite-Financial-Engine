@@ -56,9 +56,9 @@ export function SurvivalCorrelationPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           override_reason: 'reimbursed',
-          exclude_from_burn: true,
-          user_intent_override: 'transfer',
+          exclude_from_burn: false,
           reimbursement_tx_id: creditId,
+          reimbursement_amount: credit ? Math.min(group.outflow_amount, credit.credit_amount) : undefined,
           override_note: `Confirmed correlation with ${credit?.credit_name || creditId} (${credit?.credit_date || ''})`,
         }),
       });

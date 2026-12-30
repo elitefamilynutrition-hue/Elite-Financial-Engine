@@ -16,7 +16,7 @@ export function IntentAxisLegend({
       key: 'survival',
       label: 'Survival',
       color: 'bg-zinc-400',
-      body: 'Baseline living costs: rent, utilities, groceries/Costco, gas, insurance, daycare, required auto/student loan servicers. Feeds Survival Floor.',
+      body: 'Baseline living costs: housing, utilities, groceries, fuel, insurance, daycare, required auto/student loan servicers. Feeds Survival Floor.',
     },
     {
       key: 'creep',
@@ -70,7 +70,7 @@ export function IntentAxisLegend({
           What these labels mean
         </p>
         <p className="text-[10px] text-zinc-600">
-          Groceries = survival · Dining / shopping = creep · CC payoff / To Loan = transfer
+          Housing / utilities / groceries / daycare = survival · Dining / shopping = creep · Card payoff = transfer
         </p>
       </div>
       <ul className={`grid gap-2 ${compact ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>

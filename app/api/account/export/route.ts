@@ -31,6 +31,8 @@ export async function GET() {
       liquidityRes,
       manualTxRes,
       rulesRes,
+      classRulesRes,
+      reimbursementsRes,
     ] = await Promise.all([
       supabase.from('user_financial_profiles').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('financial_accounts').select('*').eq('user_id', userId),
@@ -69,6 +71,8 @@ export async function GET() {
         .order('transaction_date', { ascending: false })
         .limit(TX_LIMIT),
       supabase.from('user_custom_categorization_rules').select('*').eq('user_id', userId),
+      supabase.from('classification_rules').select('*').eq('user_id', userId),
+      supabase.from('transaction_reimbursements').select('*').eq('user_id', userId),
     ]);
 
     return NextResponse.json({
@@ -97,6 +101,8 @@ export async function GET() {
         future_liquidity_events: liquidityRes.data || [],
         manual_account_transactions: manualTxRes.data || [],
         user_custom_categorization_rules: rulesRes.data || [],
+        classification_rules: classRulesRes?.data || [],
+        transaction_reimbursements: reimbursementsRes?.data || [],
       },
     });
   } catch (error) {
