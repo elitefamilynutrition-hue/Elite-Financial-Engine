@@ -56,7 +56,7 @@ export async function POST(request: Request) {
         draft: normalizeStatementDraft({ holdings: [] }),
         file_name: file.name,
         warning:
-          'GEMINI_API_KEY is not configured. Enter the statement holdings manually, then confirm. God Mode will not invent a fund mix.',
+          'GEMINI_API_KEY is not configured. Enter the statement holdings manually, then confirm. Investment Engine will not invent a fund mix.',
       });
     }
 

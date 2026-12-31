@@ -35,6 +35,7 @@ export async function GET() {
       reimbursementsRes,
       godModeRolesRes,
       statementHoldingsRes,
+      sleevePoliciesRes,
       optionsObsRes,
     ] = await Promise.all([
       supabase.from('user_financial_profiles').select('*').eq('user_id', userId).maybeSingle(),
@@ -78,6 +79,7 @@ export async function GET() {
       supabase.from('transaction_reimbursements').select('*').eq('user_id', userId),
       supabase.from('lab_account_roles').select('*').eq('user_id', userId),
       supabase.from('lab_statement_holdings').select('*').eq('user_id', userId),
+      supabase.from('lab_sleeve_policies').select('*').eq('user_id', userId),
       supabase.from('options_candidate_observations').select('*').eq('user_id', userId),
     ]);
 
@@ -111,6 +113,7 @@ export async function GET() {
         transaction_reimbursements: reimbursementsRes?.data || [],
         lab_account_roles: godModeRolesRes?.data || [],
         lab_statement_holdings: statementHoldingsRes?.data || [],
+        lab_sleeve_policies: sleevePoliciesRes?.data || [],
         options_candidate_observations: optionsObsRes?.data || [],
       },
     });

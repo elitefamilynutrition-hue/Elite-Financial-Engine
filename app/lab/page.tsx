@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import InvestmentReviewBanner from '@/components/lab/InvestmentReviewBanner';
 
 export const metadata = {
   title: 'Operator Lab — Elite Capital Engine',
@@ -7,6 +8,7 @@ export const metadata = {
 export default function LabHomePage() {
   return (
     <div className="space-y-6">
+      <InvestmentReviewBanner />
       <div className="space-y-2">
         <h1 className="text-2xl font-bold text-white">Operator Lab</h1>
         <p className="text-sm text-zinc-400 leading-relaxed max-w-2xl">
@@ -19,11 +21,11 @@ export default function LabHomePage() {
       <ul className="grid gap-3 sm:grid-cols-2 text-sm">
         <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-1">
           <Link href="/lab/god-mode" className="font-semibold text-indigo-400 hover:text-indigo-300">
-            GOD MODE
+            Investment Engine
           </Link>
           <p className="text-zinc-500">
-            401(k) and Fidelity long-term only. Holdings, statement upload, allocation advice.
-            No broker execution.
+            401(k) and Fidelity long-term only. Health, mix vs policy, statement upload, and
+            advisory recs. No broker execution.
           </p>
         </li>
         <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 space-y-1">

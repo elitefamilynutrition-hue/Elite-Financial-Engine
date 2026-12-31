@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import StatementDropzone from '@/components/lab/StatementDropzone';
 
 type Holding = {
   id: string;
@@ -24,6 +25,7 @@ type Sleeve = {
   holdings_sum: number;
   balance_mismatch: boolean;
   as_of: string | null;
+  stale: boolean;
 };
 
 type Account = {
@@ -35,6 +37,7 @@ type Account = {
   current_balance: number;
   suggested_role: string | null;
   mapped_role: string | null;
+  needs_review: boolean;
 };
 
 type DraftHolding = {
@@ -45,20 +48,90 @@ type DraftHolding = {
   market_value: number;
 };
 
+type Policy = {
+  role: '401k' | 'long_term';
+  equity_pct: number;
+  bonds_pct: number;
+  cash_pct: number;
+  other_pct: number;
+  notes: string;
+};
+
+type Gap = {
+  bucket: string;
+  actual_pct: number;
+  target_pct: number;
+  gap_pct: number;
+  outside_band: boolean;
+};
+
+type AdvisorSleeve = {
+  label: string;
+  mapped: boolean;
+  holdings_ready: boolean;
+  mix: { equity: number; bonds: number; cash: number; other: number } | null;
+  mix_scored: boolean;
+  gaps: Gap[];
+  concentration: { top_label: string | null; top_pct: number };
+  roi: { available: boolean; roi_pct: number | null; reason: string };
+  contributions: { ytd: number | null; label: string };
+  growth: { growth: number | null; label: string };
+};
+
+type Rec = { lane: 'do' | 'watch' | 'leave'; text: string };
+
 type Desk = {
   lab_charter: string;
   gemini_configured: boolean;
   accounts: Account[];
+  review_accounts: Account[];
+  mapped_accounts: Account[];
   sleeves: { '401k': Sleeve; long_term: Sleeve };
-  contribution: { ytd_employee: number | null; ytd_match: number | null; last_pay_date: string | null };
-  recommendations: string[];
+  policies: { '401k': Policy; long_term: Policy };
+  contribution: {
+    ytd_employee: number | null;
+    ytd_match: number | null;
+    last_pay_date: string | null;
+    remaining_401k_room: number | null;
+    irs_401k_limit: number | null;
+  };
+  advisor: {
+    synopsis: string;
+    health: { status: string; reasons: string[] };
+    combined_value: number;
+    sleeves: { '401k': AdvisorSleeve; long_term: AdvisorSleeve };
+    compounding: {
+      progress_pct: number;
+      terminal_projected: number;
+      assumed_return_pct: number;
+      years_to_retirement: number;
+      compounding_crossover_age: number | null;
+      projected_12_month_value: number;
+      pace_reason: string;
+    } | null;
+    recommendations: Rec[];
+  };
 };
 
-export default function GodModeLabPage() {
+const HEALTH_STYLE: Record<string, string> = {
+  healthy: 'border-emerald-800 bg-emerald-950/30 text-emerald-200',
+  watch: 'border-amber-800 bg-amber-950/30 text-amber-200',
+  needs_data: 'border-amber-800 bg-amber-950/30 text-amber-200',
+  off_policy: 'border-rose-800 bg-rose-950/30 text-rose-200',
+};
+
+function money(n: number | null | undefined) {
+  if (n == null || !Number.isFinite(n)) return '—';
+  return `$${Math.round(n).toLocaleString('en-US')}`;
+}
+
+export default function InvestmentEnginePage() {
   const [data, setData] = useState<Desk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [uploadRole, setUploadRole] = useState<'401k' | 'long_term'>('401k');
   const [preview, setPreview] = useState<{
     accountId: string;
     fileName: string;
@@ -66,6 +139,7 @@ export default function GodModeLabPage() {
     holdings: DraftHolding[];
     warning?: string;
   } | null>(null);
+  const [policyDraft, setPolicyDraft] = useState<{ '401k': Policy; long_term: Policy } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,9 +148,12 @@ export default function GodModeLabPage() {
       const res = await fetch('/api/lab/god-mode');
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Load failed (${res.status})`);
-      setData(json as Desk);
+      const desk = json as Desk;
+      setData(desk);
+      setPolicyDraft(desk.policies);
+      if ((desk.review_accounts || []).length > 0) setMapOpen(true);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load GOD MODE');
+      setError(err instanceof Error ? err.message : 'Failed to load Investment Engine');
     } finally {
       setLoading(false);
     }
@@ -97,9 +174,14 @@ export default function GodModeLabPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Action failed (${res.status})`);
-      setData(json as Desk);
+      const desk = json as Desk;
+      setData(desk);
+      setPolicyDraft(desk.policies);
+      setMapOpen((desk.review_accounts || []).length > 0);
+      return true;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Action failed');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -129,14 +211,22 @@ export default function GodModeLabPage() {
     }
   };
 
+  const uploadAccountId = useMemo(() => {
+    const sleeve = data?.sleeves[uploadRole];
+    return sleeve?.account_id || null;
+  }, [data, uploadRole]);
+
   if (loading && !data) {
-    return <p className="text-sm text-zinc-500">Loading GOD MODE…</p>;
+    return <p className="text-sm text-zinc-500">Loading Investment Engine…</p>;
   }
+
+  const reviewCount = data?.review_accounts?.length || 0;
+  const recs = data?.advisor?.recommendations || [];
 
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <p className="text-[10px] uppercase tracking-wider text-amber-500">Lab · GOD MODE</p>
+        <p className="text-[10px] uppercase tracking-wider text-amber-500">Lab · Investment Engine</p>
         <h1 className="text-2xl font-bold text-white">401(k) and Fidelity long-term</h1>
         <p className="text-sm text-amber-200/90 leading-relaxed max-w-3xl border border-amber-900/50 bg-amber-950/30 rounded-lg p-3">
           {data?.lab_charter}{' '}
@@ -154,59 +244,108 @@ export default function GodModeLabPage() {
         </p>
       )}
 
-      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-white">Map accounts</h2>
-        <p className="text-xs text-zinc-500">
-          Plaid names do not always say 401(k) or long-term. Map each linked account once. God Mode ignores everything else.
-        </p>
-        <div className="space-y-2">
-          {(data?.accounts || []).map((account) => (
-            <div
-              key={account.id}
-              className="flex flex-wrap items-center justify-between gap-2 border border-zinc-800 rounded-md px-3 py-2"
-            >
-              <div>
-                <p className="text-sm text-zinc-100">{account.custom_name || account.account_name}</p>
-                <p className="text-[11px] text-zinc-500 font-mono">
-                  {account.account_subtype || account.account_type} · $
-                  {account.current_balance.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                  {account.suggested_role ? ` · suggested ${account.suggested_role}` : ''}
-                </p>
-              </div>
-              <select
-                disabled={busy}
-                value={account.mapped_role || ''}
-                onChange={(e) =>
-                  void post({
-                    action: 'map_account',
-                    financial_account_id: account.id,
-                    role: e.target.value,
-                  })
-                }
-                className="bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-zinc-100"
-              >
-                <option value="">Unmapped</option>
-                <option value="401k">401(k)</option>
-                <option value="long_term">Fidelity long-term</option>
-                <option value="ignore">Ignore</option>
-              </select>
-            </div>
-          ))}
+      {reviewCount > 0 && (
+        <div className="rounded-lg border border-amber-800/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-100">
+          {reviewCount} linked account{reviewCount === 1 ? '' : 's'} need a role. Checking, cards, and loans default to
+          Ignore. Confirm investment accounts before the desk scores them.
+        </div>
+      )}
+
+      <section className="grid gap-3 sm:grid-cols-3">
+        <div className={`rounded-lg border p-4 ${HEALTH_STYLE[data?.advisor.health.status || 'needs_data']}`}>
+          <p className="text-[10px] uppercase tracking-wider">Health</p>
+          <p className="text-lg font-semibold capitalize">{(data?.advisor.health.status || 'needs_data').replace('_', ' ')}</p>
+          <p className="text-xs mt-1 leading-relaxed">{data?.advisor.health.reasons[0]}</p>
+        </div>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Combined books</p>
+          <p className="text-lg font-semibold text-white">{money(data?.advisor.combined_value)}</p>
+          <p className="text-xs text-zinc-500 mt-1">Mapped 401(k) + long-term balances</p>
+        </div>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">401(k) YTD</p>
+          <p className="text-lg font-semibold text-white">
+            {money(
+              data?.contribution.ytd_employee == null && data?.contribution.ytd_match == null
+                ? null
+                : (data?.contribution.ytd_employee || 0) + (data?.contribution.ytd_match || 0)
+            )}
+          </p>
+          <p className="text-xs text-zinc-500 mt-1">
+            Employee {money(data?.contribution.ytd_employee)} · match {money(data?.contribution.ytd_match)}
+          </p>
         </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
-        <SleeveCard
-          title="401(k)"
-          sleeve={data?.sleeves['401k']}
-          busy={busy}
-          onUpload={uploadStatement}
-        />
-        <SleeveCard
-          title="Fidelity long-term"
-          sleeve={data?.sleeves.long_term}
-          busy={busy}
-          onUpload={uploadStatement}
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
+        <h2 className="text-sm font-semibold text-white">Synopsis</h2>
+        <p className="text-sm text-zinc-300 leading-relaxed">{data?.advisor.synopsis}</p>
+      </section>
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setMapOpen((v) => !v)}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <div>
+            <h2 className="text-sm font-semibold text-white">Map accounts</h2>
+            <p className="text-xs text-zinc-500">
+              Collapsed after selection. {data?.mapped_accounts?.length || 0} mapped
+              {reviewCount ? ` · ${reviewCount} need review` : ''}.
+            </p>
+          </div>
+          <span className="text-xs text-zinc-400">{mapOpen ? 'Hide' : 'Show'}</span>
+        </button>
+        {mapOpen && (
+          <div className="space-y-4">
+            {reviewCount > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">Needs review</p>
+                {(data?.review_accounts || []).map((account) => (
+                  <AccountMapRow key={account.id} account={account} busy={busy} onMap={post} />
+                ))}
+              </div>
+            )}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Mapped</p>
+              {(data?.mapped_accounts || []).map((account) => (
+                <AccountMapRow key={account.id} account={account} busy={busy} onMap={post} />
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-white">Statement upload</h2>
+        <div className="flex flex-wrap gap-2">
+          {(['401k', 'long_term'] as const).map((role) => (
+            <button
+              key={role}
+              type="button"
+              onClick={() => setUploadRole(role)}
+              className={`text-xs px-3 py-1.5 rounded-md border ${
+                uploadRole === role
+                  ? 'border-indigo-500 text-indigo-200 bg-indigo-950/40'
+                  : 'border-zinc-700 text-zinc-400'
+              }`}
+            >
+              {role === '401k' ? '401(k)' : 'Fidelity long-term'}
+            </button>
+          ))}
+        </div>
+        <StatementDropzone
+          disabled={busy || !uploadAccountId}
+          targetLabel={
+            uploadAccountId
+              ? data?.sleeves[uploadRole].account_name || uploadRole
+              : `Map the ${uploadRole === '401k' ? '401(k)' : 'long-term'} account first`
+          }
+          onFile={async (file) => {
+            if (!uploadAccountId) return;
+            await uploadStatement(uploadAccountId, file);
+          }}
         />
       </section>
 
@@ -215,7 +354,8 @@ export default function GodModeLabPage() {
           <h2 className="text-sm font-semibold text-indigo-300">Confirm statement holdings</h2>
           <p className="text-xs text-zinc-400">
             {preview.fileName}
-            {preview.as_of ? ` · as of ${preview.as_of}` : ''}. Review every row before saving. Nothing is scored until you confirm.
+            {preview.as_of ? ` · as of ${preview.as_of}` : ''}. Review every row before saving. Nothing is scored until
+            you confirm.
           </p>
           {preview.warning && <p className="text-xs text-amber-300">{preview.warning}</p>}
           <div className="space-y-2">
@@ -274,9 +414,7 @@ export default function GodModeLabPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    setPreview((p) =>
-                      p ? { ...p, holdings: p.holdings.filter((_, i) => i !== idx) } : p
-                    )
+                    setPreview((p) => (p ? { ...p, holdings: p.holdings.filter((_, i) => i !== idx) } : p))
                   }
                   className="text-rose-300"
                 >
@@ -292,10 +430,7 @@ export default function GodModeLabPage() {
                 p
                   ? {
                       ...p,
-                      holdings: [
-                        ...p.holdings,
-                        { symbol: '', name: '', quantity: null, price: null, market_value: 0 },
-                      ],
+                      holdings: [...p.holdings, { symbol: '', name: '', quantity: null, price: null, market_value: 0 }],
                     }
                   : p
               )
@@ -317,7 +452,9 @@ export default function GodModeLabPage() {
                     as_of: preview.as_of,
                     holdings: preview.holdings,
                   },
-                }).then(() => setPreview(null))
+                }).then((ok) => {
+                  if (ok) setPreview(null);
+                })
               }
               className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-lg"
             >
@@ -334,21 +471,171 @@ export default function GodModeLabPage() {
         </section>
       )}
 
-      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-2">
-        <h2 className="text-sm font-semibold text-white">Recommendations</h2>
-        <ul className="space-y-2 text-sm text-zinc-300">
-          {(data?.recommendations || []).map((line) => (
-            <li key={line} className="leading-relaxed">
-              {line}
-            </li>
-          ))}
-        </ul>
-        {data?.contribution.last_pay_date && (
+      <section className="grid gap-4 lg:grid-cols-2">
+        <SleeveCard title="401(k)" sleeve={data?.sleeves['401k']} advisor={data?.advisor.sleeves['401k']} />
+        <SleeveCard
+          title="Fidelity long-term"
+          sleeve={data?.sleeves.long_term}
+          advisor={data?.advisor.sleeves.long_term}
+        />
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <PolicyCard
+          title="401(k) policy"
+          policy={policyDraft?.['401k']}
+          busy={busy}
+          onChange={(next) => setPolicyDraft((p) => (p ? { ...p, '401k': next } : p))}
+          onSave={() =>
+            policyDraft &&
+            void post({
+              action: 'save_policy',
+              ...policyDraft['401k'],
+              role: '401k',
+            })
+          }
+        />
+        <PolicyCard
+          title="Long-term policy"
+          policy={policyDraft?.long_term}
+          busy={busy}
+          onChange={(next) => setPolicyDraft((p) => (p ? { ...p, long_term: next } : p))}
+          onSave={() =>
+            policyDraft &&
+            void post({
+              action: 'save_policy',
+              ...policyDraft.long_term,
+              role: 'long_term',
+            })
+          }
+        />
+      </section>
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-white">Contributions, ROI, compounding</h2>
+        <div className="grid gap-3 md:grid-cols-3 text-sm">
+          <div>
+            <p className="text-xs text-zinc-500">401(k) contributions</p>
+            <p className="text-zinc-200">{money(data?.advisor.sleeves['401k'].contributions.ytd)}</p>
+            <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves['401k'].contributions.label}</p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Long-term deposits</p>
+            <p className="text-zinc-200">{money(data?.advisor.sleeves.long_term.contributions.ytd)}</p>
+            <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves.long_term.contributions.label}</p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Growth</p>
+            <p className="text-zinc-200">Unavailable as a true return</p>
+            <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves['401k'].growth.label}</p>
+          </div>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 text-sm">
+          <div>
+            <p className="text-xs text-zinc-500">401(k) ROI vs cost basis</p>
+            <p className="text-zinc-200">
+              {data?.advisor.sleeves['401k'].roi.available
+                ? `${data.advisor.sleeves['401k'].roi.roi_pct?.toFixed(1)}%`
+                : 'Unavailable'}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves['401k'].roi.reason}</p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Long-term ROI vs cost basis</p>
+            <p className="text-zinc-200">
+              {data?.advisor.sleeves.long_term.roi.available
+                ? `${data.advisor.sleeves.long_term.roi.roi_pct?.toFixed(1)}%`
+                : 'Unavailable'}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves.long_term.roi.reason}</p>
+          </div>
+        </div>
+        {data?.advisor.compounding ? (
+          <div className="rounded-md border border-zinc-800 p-3 space-y-1 text-sm">
+            <p className="text-zinc-200">
+              12-month projection {money(data.advisor.compounding.projected_12_month_value)} at{' '}
+              {data.advisor.compounding.assumed_return_pct}% assumed return.
+            </p>
+            <p className="text-zinc-400">
+              Terminal value in {data.advisor.compounding.years_to_retirement} years:{' '}
+              {money(data.advisor.compounding.terminal_projected)}.
+              {data.advisor.compounding.compounding_crossover_age
+                ? ` Growth overtakes annual contributions around age ${data.advisor.compounding.compounding_crossover_age}.`
+                : ' Contribution-vs-growth crossover is not reached on this path.'}
+            </p>
+            <p className="text-[11px] text-zinc-500">{data.advisor.compounding.pace_reason}</p>
+          </div>
+        ) : (
+          <p className="text-xs text-zinc-500">Map a book with a balance to open the compounding snapshot.</p>
+        )}
+        {data?.contribution.remaining_401k_room != null && (
           <p className="text-xs text-zinc-500">
-            Contribution notes use the latest paystub dated {data.contribution.last_pay_date}.
+            IRS employee 401(k) room remaining: {money(data.contribution.remaining_401k_room)} of{' '}
+            {money(data.contribution.irs_401k_limit)}.
+            {data.contribution.last_pay_date ? ` Latest stub ${data.contribution.last_pay_date}.` : ''}
           </p>
         )}
       </section>
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-white">Recommendations</h2>
+        {(['do', 'watch', 'leave'] as const).map((lane) => {
+          const rows = recs.filter((r) => r.lane === lane);
+          if (rows.length === 0) return null;
+          return (
+            <div key={lane} className="space-y-1">
+              <p className="text-[10px] uppercase tracking-wider text-zinc-500">{lane}</p>
+              <ul className="space-y-1.5 text-sm text-zinc-300">
+                {rows.map((row) => (
+                  <li key={row.text} className="leading-relaxed">
+                    {row.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function AccountMapRow({
+  account,
+  busy,
+  onMap,
+}: {
+  account: Account;
+  busy: boolean;
+  onMap: (body: Record<string, unknown>) => Promise<boolean>;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border border-zinc-800 rounded-md px-3 py-2">
+      <div>
+        <p className="text-sm text-zinc-100">{account.custom_name || account.account_name}</p>
+        <p className="text-[11px] text-zinc-500 font-mono">
+          {account.account_subtype || account.account_type} · $
+          {account.current_balance.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+          {account.suggested_role ? ` · suggested ${account.suggested_role}` : ''}
+        </p>
+      </div>
+      <select
+        disabled={busy}
+        value={account.mapped_role || ''}
+        onChange={(e) =>
+          void onMap({
+            action: 'map_account',
+            financial_account_id: account.id,
+            role: e.target.value,
+          })
+        }
+        className="bg-zinc-950 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-zinc-100"
+      >
+        <option value="">Unmapped</option>
+        <option value="401k">401(k)</option>
+        <option value="long_term">Fidelity long-term</option>
+        <option value="ignore">Ignore</option>
+      </select>
     </div>
   );
 }
@@ -356,19 +643,17 @@ export default function GodModeLabPage() {
 function SleeveCard({
   title,
   sleeve,
-  busy,
-  onUpload,
+  advisor,
 }: {
   title: string;
   sleeve?: Sleeve;
-  busy: boolean;
-  onUpload: (accountId: string, file: File) => Promise<void>;
+  advisor?: AdvisorSleeve;
 }) {
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
       <h2 className="text-sm font-semibold text-white">{title}</h2>
       {!sleeve?.account_id ? (
-        <p className="text-xs text-zinc-500">Map an account above. God Mode will not invent this book.</p>
+        <p className="text-xs text-zinc-500">Map an account above. Investment Engine will not invent this book.</p>
       ) : (
         <>
           <p className="text-xs font-mono text-zinc-400">
@@ -377,33 +662,24 @@ function SleeveCard({
             {sleeve.as_of ? ` · as of ${sleeve.as_of}` : ''}
           </p>
           {sleeve.holdings_missing ? (
-            <div className="rounded-md border border-amber-900/50 bg-amber-950/30 p-3 space-y-2">
-              <p className="text-sm text-amber-100">Holdings missing</p>
-              <p className="text-xs text-amber-200/80 leading-relaxed">
-                This link returned a balance and no funds. Connect Plaid Investments, or upload the latest statement.
-                God Mode will not invent a fund mix.
-              </p>
-              <label className="block text-xs text-zinc-300">
-                Upload statement
-                <input
-                  type="file"
-                  accept=".pdf,image/png,image/jpeg,image/webp"
-                  disabled={busy}
-                  className="mt-1 block w-full text-xs"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file && sleeve.account_id) void onUpload(sleeve.account_id, file);
-                  }}
-                />
-              </label>
-            </div>
+            <p className="text-sm text-amber-100 leading-relaxed">
+              Holdings missing. Drop a statement above. Investment Engine will not invent a fund mix.
+            </p>
           ) : (
             <>
               <p className="text-[11px] text-zinc-500">
                 Source: {sleeve.holdings_source} · holdings $
                 {sleeve.holdings_sum.toLocaleString('en-US', { maximumFractionDigits: 0 })}
                 {sleeve.balance_mismatch ? ' · does not match balance' : ''}
+                {sleeve.stale ? ' · stale' : ''}
               </p>
+              {advisor?.mix && (
+                <p className="text-xs text-zinc-400">
+                  Mix {advisor.mix.equity.toFixed(0)}% equity / {advisor.mix.bonds.toFixed(0)}% bonds /{' '}
+                  {advisor.mix.cash.toFixed(0)}% cash
+                  {advisor.gaps.some((g) => g.outside_band) ? ' · outside policy band' : ' · inside policy band'}
+                </p>
+              )}
               <table className="w-full text-xs text-left">
                 <thead className="text-zinc-500 uppercase tracking-wider">
                   <tr>
@@ -425,23 +701,61 @@ function SleeveCard({
                   ))}
                 </tbody>
               </table>
-              <label className="block text-xs text-zinc-400">
-                Replace with a newer statement
-                <input
-                  type="file"
-                  accept=".pdf,image/png,image/jpeg,image/webp"
-                  disabled={busy}
-                  className="mt-1 block w-full text-xs"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file && sleeve.account_id) void onUpload(sleeve.account_id, file);
-                  }}
-                />
-              </label>
             </>
           )}
         </>
       )}
+    </div>
+  );
+}
+
+function PolicyCard({
+  title,
+  policy,
+  busy,
+  onChange,
+  onSave,
+}: {
+  title: string;
+  policy?: Policy;
+  busy: boolean;
+  onChange: (next: Policy) => void;
+  onSave: () => void;
+}) {
+  if (!policy) return null;
+  const field = (key: keyof Policy, label: string) => (
+    <label className="text-[10px] uppercase tracking-wider text-zinc-500">
+      {label}
+      <input
+        type="number"
+        value={Number(policy[key] || 0)}
+        onChange={(e) => onChange({ ...policy, [key]: Number(e.target.value || 0) })}
+        className="mt-1 w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100"
+      />
+    </label>
+  );
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+      <h2 className="text-sm font-semibold text-white">{title}</h2>
+      <div className="grid grid-cols-4 gap-2">
+        {field('equity_pct', 'Equity')}
+        {field('bonds_pct', 'Bonds')}
+        {field('cash_pct', 'Cash')}
+        {field('other_pct', 'Other')}
+      </div>
+      <textarea
+        value={policy.notes}
+        onChange={(e) => onChange({ ...policy, notes: e.target.value })}
+        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 min-h-[60px]"
+      />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onSave}
+        className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-100 text-xs font-semibold px-3 py-2 rounded-lg"
+      >
+        Save policy
+      </button>
     </div>
   );
 }

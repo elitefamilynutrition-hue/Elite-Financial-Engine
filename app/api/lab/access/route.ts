@@ -8,6 +8,7 @@ import {
   isRagTaxEnabled,
 } from '@/lib/auth/admin';
 import { toErrorResponse } from '@/lib/http/api-error';
+import { countInvestmentReviewAccounts } from '@/lib/lab/god-mode/book';
 
 /** Mask email for debugging without leaking full address in screenshots. */
 function emailHint(email: string | undefined): string | null {
@@ -32,6 +33,14 @@ export async function GET() {
     const allowed = canAccessLab(user);
     const admin = isAdminEmail(user);
     const allowlistCount = getAdminEmailAllowlist().length;
+    let investmentReviewCount = 0;
+    if (allowed && user?.id) {
+      try {
+        investmentReviewCount = await countInvestmentReviewAccounts(user.id);
+      } catch {
+        investmentReviewCount = 0;
+      }
+    }
 
     return NextResponse.json({
       lab_enabled: labEnabled,
@@ -44,6 +53,7 @@ export async function GET() {
       admin_emails_count: allowlistCount,
       rag_tax_enabled: isRagTaxEnabled() && allowed,
       mfa_enforcement: (process.env.ENFORCE_MFA_FOR_LAB || '').trim().toLowerCase() === 'true',
+      investment_review_count: investmentReviewCount,
     });
   } catch (error) {
     return toErrorResponse(error, 'lab-access');

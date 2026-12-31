@@ -9,6 +9,9 @@ import { isGodModeRole, type GodModeRole } from '@/lib/lab/god-mode/account-role
 import { loadGodModeDesk } from '@/lib/lab/god-mode/book';
 import { normalizeStatementDraft, type StatementDraft } from '@/lib/lab/god-mode/statement';
 
+const LAB_CHARTER =
+  'Investment Engine is limited to the 401(k) and Fidelity long-term books. Advisory only. No broker execution. Options learning lives in Playground.';
+
 async function gate() {
   const user = await requireUser();
   requireLabAccess(user);
@@ -17,17 +20,20 @@ async function gate() {
   return user;
 }
 
+async function deskPayload(userId: string) {
+  const desk = await loadGodModeDesk(userId);
+  return {
+    status: 'SUCCESS',
+    lab_charter: LAB_CHARTER,
+    gemini_configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    ...desk,
+  };
+}
+
 export async function GET() {
   try {
     const user = await gate();
-    const desk = await loadGodModeDesk(user.id);
-    return NextResponse.json({
-      status: 'SUCCESS',
-      lab_charter:
-        'God Mode is limited to the 401(k) and Fidelity long-term books. Advisory only. No broker execution. Options learning lives in Playground.',
-      gemini_configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      ...desk,
-    });
+    return NextResponse.json(await deskPayload(user.id));
   } catch (error) {
     return toErrorResponse(error, 'lab-god-mode-get');
   }
@@ -39,7 +45,17 @@ type GodModeBody = {
   role?: string;
   draft?: StatementDraft;
   file_name?: string;
+  equity_pct?: number;
+  bonds_pct?: number;
+  cash_pct?: number;
+  other_pct?: number;
+  notes?: string;
 };
+
+function pct(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 export async function POST(request: Request) {
   try {
@@ -62,8 +78,7 @@ export async function POST(request: Request) {
           .eq('user_id', user.id)
           .eq('financial_account_id', accountId);
         if (error) throw error;
-        const desk = await loadGodModeDesk(user.id);
-        return NextResponse.json({ status: 'SUCCESS', ...desk });
+        return NextResponse.json(await deskPayload(user.id));
       }
       if (!isGodModeRole(role)) {
         throw ApiError.badRequest('role must be 401k | long_term | ignore.');
@@ -94,8 +109,7 @@ export async function POST(request: Request) {
         { onConflict: 'user_id,financial_account_id' }
       );
       if (error) throw error;
-      const desk = await loadGodModeDesk(user.id);
-      return NextResponse.json({ status: 'SUCCESS', ...desk });
+      return NextResponse.json(await deskPayload(user.id));
     }
 
     if (action === 'confirm_statement') {
@@ -152,11 +166,40 @@ export async function POST(request: Request) {
       );
       if (holdErr) throw holdErr;
 
-      const desk = await loadGodModeDesk(user.id);
-      return NextResponse.json({ status: 'SUCCESS', ...desk });
+      return NextResponse.json(await deskPayload(user.id));
     }
 
-    throw ApiError.badRequest('Unknown action. Use map_account | confirm_statement.');
+    if (action === 'save_policy') {
+      const role = body.role;
+      if (role !== '401k' && role !== 'long_term') {
+        throw ApiError.badRequest('role must be 401k | long_term.');
+      }
+      const equity = pct(body.equity_pct, 0);
+      const bonds = pct(body.bonds_pct, 0);
+      const cash = pct(body.cash_pct, 0);
+      const other = pct(body.other_pct, 0);
+      const sum = equity + bonds + cash + other;
+      if (Math.abs(sum - 100) > 1) {
+        throw ApiError.badRequest('Policy percents must add up to 100.');
+      }
+      const { error } = await supabase.from('lab_sleeve_policies').upsert(
+        {
+          user_id: user.id,
+          role,
+          equity_pct: equity,
+          bonds_pct: bonds,
+          cash_pct: cash,
+          other_pct: other,
+          notes: String(body.notes || ''),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,role' }
+      );
+      if (error) throw error;
+      return NextResponse.json(await deskPayload(user.id));
+    }
+
+    throw ApiError.badRequest('Unknown action. Use map_account | confirm_statement | save_policy.');
   } catch (error) {
     return toErrorResponse(error, 'lab-god-mode-post');
   }

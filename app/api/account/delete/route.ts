@@ -24,6 +24,7 @@ const TENANT_TABLES = [
   'lab_statement_holdings',
   'lab_statement_uploads',
   'lab_account_roles',
+  'lab_sleeve_policies',
   'options_postmortems',
   'options_run_log',
   'options_assessments',

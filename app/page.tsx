@@ -37,6 +37,7 @@ import type { LoanPaymentPrompt } from '@/lib/analytics/manual-loan';
 import { resolveIntent } from '@/lib/analytics/intent';
 import { isSubscriptionActive } from '@/lib/billing/subscription';
 import { LegalFooter } from '@/components/LegalFooter';
+import InvestmentReviewBanner from '@/components/lab/InvestmentReviewBanner';
 
 type BurnMerchantRow = {
   merchant_key: string;
@@ -103,6 +104,7 @@ function DashboardContent() {
   const [freedMonthlyInput, setFreedMonthlyInput] = useState('');
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [labAllowed, setLabAllowed] = useState(false);
+  const [investmentReviewCount, setInvestmentReviewCount] = useState(0);
   const [reauthItems, setReauthItems] = useState<ReauthItem[]>([]);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -212,6 +214,7 @@ function DashboardContent() {
       if (!cancelled) {
         if (labRes) {
           setLabAllowed(Boolean(labRes.lab_allowed));
+          setInvestmentReviewCount(Number(labRes.investment_review_count || 0));
         }
         setHasSubscription(entitled);
         setEntitlementChecked(true);
@@ -685,6 +688,7 @@ function DashboardContent() {
       )}
       
       <div className="max-w-6xl mx-auto space-y-10">
+        {labAllowed ? <InvestmentReviewBanner count={investmentReviewCount} /> : null}
         {(dashboardError || (reauthItems.length > 0 && currentTab !== 'dashboard')) && (
           <div
             className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-amber-800/50 bg-amber-950/25 px-4 py-2.5 text-xs text-amber-100"
@@ -834,9 +838,9 @@ function DashboardContent() {
                       onClick={() => setMoreMenuOpen(false)}
                       className="block w-full text-left px-3 py-2 rounded-lg hover:bg-amber-950/40 transition"
                     >
-                      <p className="text-xs font-semibold text-amber-300">Operator Lab &amp; God Mode</p>
+                      <p className="text-xs font-semibold text-amber-300">Operator Lab &amp; Investment Engine</p>
                       <p className="text-[11px] text-zinc-500">
-                        401(k)/Fidelity God Mode, options shadow Playground, and RAG tax lab.
+                        401(k)/Fidelity Investment Engine, options shadow Playground, and RAG tax lab.
                       </p>
                     </Link>
                   )}

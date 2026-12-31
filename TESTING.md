@@ -56,7 +56,7 @@ Pure libs only (tax brackets, intent, category buckets, savings leak, classify, 
 
 1. Set `ADMIN_EMAILS` to your login email and `ENABLE_LAB=true` (local + Vercel).
 2. Reload dashboard → **Lab** link appears → `/lab`.
-3. GOD MODE: apply `20261216000001_god_mode_lab.sql` and `20261229220000_god_mode_accounts_and_options_shadow.sql`. Map 401(k) and Fidelity long-term. If a link returns balance only, `/lab/god-mode` must say holdings are missing and offer statement upload. Confirm extracted funds before save. No invented mix. No broker execution.
+3. Investment Engine: apply `20261216000001_god_mode_lab.sql`, `20261229220000_god_mode_accounts_and_options_shadow.sql`, and `20261230210000_investment_engine_policies.sql`. `/lab/god-mode` is titled Investment Engine. Checking/cards/loans default to Ignore. Unmapped investment accounts prompt review on Lab and Command Center. Map Accounts stays collapsed after selection. Drop a statement on the page-level box, confirm funds, then mix vs policy scores. ROI stays unavailable without cost basis. No invented mix. No broker execution.
 4. MFA: enable TOTP in Supabase Auth, then `/lab/security` enroll + verify.
 5. Optional `ENFORCE_MFA_FOR_LAB=true` → Lab APIs return 403 until AAL2.
 6. Household: apply `20261126000000_households.sql`, then create/join under `/lab/household`.

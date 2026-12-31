@@ -45,7 +45,7 @@ export default async function LabLayout({ children }: { children: React.ReactNod
             Lab home
           </Link>
           <Link href="/lab/god-mode" className="text-amber-300 hover:text-amber-200">
-            GOD MODE
+            Investment Engine
           </Link>
           <Link href="/lab/playground" className="text-amber-300 hover:text-amber-200">
             Playground
