@@ -197,11 +197,15 @@ export default function InvestmentEnginePage() {
       const res = await fetch('/api/lab/god-mode/statement', { method: 'POST', body: form });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Upload failed (${res.status})`);
+      const holdings = json.draft?.holdings || [];
       setPreview({
         accountId,
         fileName: json.file_name || file.name,
         as_of: json.draft?.as_of || null,
-        holdings: json.draft?.holdings || [],
+        holdings:
+          holdings.length > 0
+            ? holdings
+            : [{ symbol: '', name: '', quantity: null, price: null, market_value: 0 }],
         warning: json.warning,
       });
     } catch (err: unknown) {
@@ -442,7 +446,6 @@ export default function InvestmentEnginePage() {
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={busy}
               onClick={() =>
                 void post({
                   action: 'confirm_statement',
@@ -456,6 +459,7 @@ export default function InvestmentEnginePage() {
                   if (ok) setPreview(null);
                 })
               }
+              disabled={busy || preview.holdings.every((row) => !(row.market_value > 0) && !row.name)}
               className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-lg"
             >
               Confirm holdings

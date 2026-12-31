@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     root: path.resolve(__dirname),
   },
   poweredByHeader: false,
+  serverExternalPackages: ['unpdf'],
 };
 
 export default nextConfig;
