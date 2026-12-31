@@ -5,15 +5,15 @@ import {
   isLikelyCashOrDebtAccount,
   type GodModeRole,
 } from '@/lib/lab/god-mode/account-roles';
-import { statementBalanceMismatch } from '@/lib/lab/god-mode/statement';
+import { statementBalanceMismatch, type StatementPerformance } from '@/lib/lab/god-mode/statement';
 import { employee401kLimit } from '@/lib/tax/contribution-limits';
 import {
   compoundingSnapshot,
   concentration,
-  impliedGrowth,
   mixGaps,
   mixWeights,
   roiFromCostBasis,
+  roiFromStatementReturn,
   scoreHealth,
   type MixWeights,
   type SleevePolicy,
@@ -26,6 +26,12 @@ import {
   type Recommendation,
   type SleeveAdvisor,
 } from '@/lib/lab/god-mode/advisor';
+import {
+  annualizeYtd,
+  resolveEmployeeYtd,
+  resolveEmployerMatch,
+  resolveLongTermDeposits,
+} from '@/lib/lab/god-mode/sources';
 
 export type GodModeHolding = {
   id: string;
@@ -52,6 +58,7 @@ export type GodModeSleeve = {
   balance_mismatch: boolean;
   as_of: string | null;
   stale: boolean;
+  performance: StatementPerformance | null;
 };
 
 export type MappableAccount = {
@@ -73,6 +80,33 @@ function isStale(asOf: string | null): boolean {
   const ts = Date.parse(asOf);
   if (!Number.isFinite(ts)) return false;
   return Date.now() - ts > STALE_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function numOrNull(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function mapPerformance(row: Record<string, unknown> | null | undefined): StatementPerformance | null {
+  if (!row) return null;
+  return {
+    beginning_value: numOrNull(row.beginning_value),
+    ending_value: numOrNull(row.ending_value),
+    employee_contributions: numOrNull(row.employee_contributions),
+    employer_contributions: numOrNull(row.employer_contributions),
+    deposits: numOrNull(row.deposits),
+    deposits_ytd: numOrNull(row.deposits_ytd),
+    withdrawals: numOrNull(row.withdrawals),
+    market_change: numOrNull(row.market_change),
+    market_change_ytd: numOrNull(row.market_change_ytd),
+    personal_return_pct: numOrNull(row.personal_return_pct),
+    cost_basis: numOrNull(row.cost_basis),
+    unrealized_gain: numOrNull(row.unrealized_gain),
+    dividends: numOrNull(row.dividends),
+    vested_balance: numOrNull(row.vested_balance),
+    period_label: row.period_label ? String(row.period_label) : null,
+  };
 }
 
 function trailingDeposits(
@@ -125,6 +159,10 @@ export async function loadGodModeDesk(userId: string): Promise<{
     last_pay_date: string | null;
     remaining_401k_room: number | null;
     irs_401k_limit: number | null;
+    employee_source: string | null;
+    match_source: string | null;
+    employee_as_of: string | null;
+    match_as_of: string | null;
   };
   advisor: {
     synopsis: string;
@@ -133,6 +171,7 @@ export async function loadGodModeDesk(userId: string): Promise<{
     sleeves: Record<'401k' | 'long_term', SleeveAdvisor & { mix: MixWeights | null }>;
     compounding: ReturnType<typeof compoundingSnapshot> | null;
     recommendations: Recommendation[];
+    statement_refresh_needed: boolean;
   };
   recommendations: string[];
 }> {
@@ -141,7 +180,8 @@ export async function loadGodModeDesk(userId: string): Promise<{
     { data: accounts },
     { data: roles },
     { data: plaidHoldings },
-    { data: statementHoldings },
+    statementHoldingsResult,
+    performanceResult,
     { data: stub },
     { data: policyRows },
     { data: profile },
@@ -155,11 +195,12 @@ export async function loadGodModeDesk(userId: string): Promise<{
       .eq('user_id', userId),
     supabase
       .from('lab_statement_holdings')
-      .select('id, financial_account_id, symbol, name, quantity, price, market_value, as_of')
+      .select('id, financial_account_id, symbol, name, quantity, price, market_value, cost_basis, as_of')
       .eq('user_id', userId),
+    supabase.from('lab_statement_performance').select('*').eq('user_id', userId),
     supabase
       .from('paystub_records')
-      .select('pay_date, ytd_employee_deferrals, ytd_employer_match, pre_tax_401k, post_tax_roth_401k')
+      .select('pay_date, ytd_employee_deferrals, pre_tax_401k, post_tax_roth_401k')
       .eq('user_id', userId)
       .order('pay_date', { ascending: false })
       .limit(1)
@@ -174,6 +215,16 @@ export async function loadGodModeDesk(userId: string): Promise<{
       .select('account_id, amount, type, subtype, name, date')
       .eq('user_id', userId),
   ]);
+
+  let statementHoldings = statementHoldingsResult.data;
+  if (statementHoldingsResult.error) {
+    const fallback = await supabase
+      .from('lab_statement_holdings')
+      .select('id, financial_account_id, symbol, name, quantity, price, market_value, as_of')
+      .eq('user_id', userId);
+    statementHoldings = (fallback.data || []).map((row) => ({ ...row, cost_basis: null }));
+  }
+  const performanceRows = performanceResult.error ? [] : performanceResult.data;
 
   const roleByAccount = new Map(
     (roles || []).map((row) => [String(row.financial_account_id), row.role as GodModeRole])
@@ -230,6 +281,10 @@ export async function loadGodModeDesk(userId: string): Promise<{
   const pickAccount = (role: '401k' | 'long_term') =>
     mappable.find((a) => a.mapped_role === role) || null;
 
+  const performanceByAccount = new Map(
+    (performanceRows || []).map((row) => [String(row.financial_account_id), mapPerformance(row as Record<string, unknown>)])
+  );
+
   const buildSleeve = (role: '401k' | 'long_term'): GodModeSleeve => {
     const account = pickAccount(role);
     if (!account) {
@@ -246,6 +301,7 @@ export async function loadGodModeDesk(userId: string): Promise<{
         balance_mismatch: false,
         as_of: null,
         stale: false,
+        performance: null,
       };
     }
 
@@ -258,7 +314,20 @@ export async function loadGodModeDesk(userId: string): Promise<{
 
     let holdings: GodModeHolding[] = [];
     let source: GodModeSleeve['holdings_source'] = 'missing';
-    if (plaidRows.length > 0) {
+    if (statementRows.length > 0) {
+      source = 'statement';
+      holdings = statementRows.map((h) => ({
+        id: String(h.id),
+        symbol: (h.symbol as string | null) || null,
+        name: (h.name as string | null) || null,
+        quantity: Number(h.quantity || 0),
+        market_value: Number(h.market_value || 0),
+        price: h.price == null ? null : Number(h.price),
+        cost_basis: 'cost_basis' in h && h.cost_basis != null ? Number(h.cost_basis) : null,
+        source: 'statement',
+        as_of: (h.as_of as string | null) || null,
+      }));
+    } else if (plaidRows.length > 0) {
       source = 'plaid';
       holdings = plaidRows.map((h) => ({
         id: String(h.id),
@@ -270,19 +339,6 @@ export async function loadGodModeDesk(userId: string): Promise<{
         cost_basis: h.cost_basis == null ? null : Number(h.cost_basis),
         source: 'plaid',
         as_of: h.synced_at ? String(h.synced_at).slice(0, 10) : null,
-      }));
-    } else if (statementRows.length > 0) {
-      source = 'statement';
-      holdings = statementRows.map((h) => ({
-        id: String(h.id),
-        symbol: (h.symbol as string | null) || null,
-        name: (h.name as string | null) || null,
-        quantity: Number(h.quantity || 0),
-        market_value: Number(h.market_value || 0),
-        price: h.price == null ? null : Number(h.price),
-        cost_basis: null,
-        source: 'statement',
-        as_of: (h.as_of as string | null) || null,
       }));
     }
 
@@ -303,6 +359,7 @@ export async function loadGodModeDesk(userId: string): Promise<{
         !holdings_missing && statementBalanceMismatch(holdings_sum, account.current_balance),
       as_of,
       stale: !holdings_missing && isStale(as_of),
+      performance: performanceByAccount.get(account.id) || null,
     };
   };
 
@@ -319,30 +376,61 @@ export async function loadGodModeDesk(userId: string): Promise<{
     long_term: defaultPolicy('long_term', policyByRole.get('long_term')),
   };
 
-  const ytdEmployee =
-    stub?.ytd_employee_deferrals != null
-      ? Number(stub.ytd_employee_deferrals)
-      : profile?.retirement_ytd_employee != null
-        ? Number(profile.retirement_ytd_employee)
-        : null;
-  const ytdMatch =
-    stub?.ytd_employer_match != null
-      ? Number(stub.ytd_employer_match)
-      : profile?.retirement_ytd_employer != null
-        ? Number(profile.retirement_ytd_employer)
-        : null;
+  const kPerf = sleeves['401k'].performance;
+  const ltPerf = sleeves.long_term.performance;
+  const employee = resolveEmployeeYtd({
+    statementEmployee: kPerf?.employee_contributions ?? null,
+    statementAsOf: sleeves['401k'].as_of,
+    institutionEmployee: numOrNull(profile?.retirement_ytd_employee),
+    institutionAsOf: profile?.retirement_ytd_as_of ? String(profile.retirement_ytd_as_of) : null,
+    stubEmployee: numOrNull(stub?.ytd_employee_deferrals),
+    stubPayDate: stub?.pay_date ? String(stub.pay_date) : null,
+  });
+  const match = resolveEmployerMatch({
+    statementMatch: kPerf?.employer_contributions ?? null,
+    statementAsOf: sleeves['401k'].as_of,
+    institutionMatch: numOrNull(profile?.retirement_ytd_employer),
+    institutionAsOf: profile?.retirement_ytd_as_of ? String(profile.retirement_ytd_as_of) : null,
+  });
+  const ytdEmployee = employee.amount;
+  const ytdMatch = match.amount;
 
   const age = profile?.current_age == null ? null : Number(profile.current_age);
   const irsLimit = employee401kLimit(age);
   const remainingRoom = ytdEmployee == null ? null : Math.max(0, irsLimit - ytdEmployee);
-  const longTermDeposits = trailingDeposits(investTx || [], sleeves.long_term.plaid_account_id);
+  const plaidDeposits = trailingDeposits(investTx || [], sleeves.long_term.plaid_account_id);
+  const longTermDeposits = resolveLongTermDeposits({
+    performance: ltPerf,
+    asOf: sleeves.long_term.as_of,
+    plaidAmount: plaidDeposits.amount,
+    plaidLabel: plaidDeposits.label,
+  });
 
   const buildAdvisorSleeve = (role: '401k' | 'long_term'): SleeveAdvisor => {
     const sleeve = sleeves[role];
     const ready = Boolean(sleeve.account_id) && !sleeve.holdings_missing;
     const mix = ready ? mixWeights(sleeve.holdings) : null;
     const policy = policies[role];
-    const growth = impliedGrowth(sleeve.balance, null);
+    const perf = sleeve.performance;
+    const statementRoi = roiFromStatementReturn({
+      personalReturnPct: perf?.personal_return_pct ?? null,
+      costBasis: perf?.cost_basis ?? null,
+      marketValue: sleeve.holdings_sum || sleeve.balance,
+      unrealizedGain: perf?.unrealized_gain ?? null,
+      kind: role,
+    });
+    const costRoi = roiFromCostBasis(
+      sleeve.holdings.map((h) => ({
+        symbol: h.symbol,
+        name: h.name,
+        market_value: h.market_value,
+        cost_basis: h.cost_basis,
+      }))
+    );
+    const growthValue =
+      role === '401k'
+        ? perf?.market_change ?? null
+        : perf?.market_change_ytd ?? perf?.market_change ?? perf?.unrealized_gain ?? null;
     return {
       role,
       label: sleeveLabel(role),
@@ -352,28 +440,26 @@ export async function loadGodModeDesk(userId: string): Promise<{
       mix_scored: Boolean(mix),
       gaps: mix ? mixGaps(mix, policy) : [],
       concentration: ready ? concentration(sleeve.holdings) : { top_label: null, top_pct: 0 },
-      roi: roiFromCostBasis(
-        sleeve.holdings.map((h) => ({
-          symbol: h.symbol,
-          name: h.name,
-          market_value: h.market_value,
-          cost_basis: h.cost_basis,
-        }))
-      ),
+      roi: statementRoi || costRoi,
       contributions:
         role === '401k'
           ? {
               ytd: ytdEmployee == null && ytdMatch == null ? null : (ytdEmployee || 0) + (ytdMatch || 0),
-              label:
-                ytdEmployee == null
-                  ? '401(k) contributions unavailable until a paystub YTD or institution YTD is saved.'
-                  : 'Paystub or institution YTD employee deferrals plus employer match. Not market growth.',
+              label: `${employee.label} ${match.label}`,
             }
           : {
               ytd: longTermDeposits.amount,
               label: longTermDeposits.label,
             },
-      growth,
+      growth: {
+        growth: growthValue,
+        label:
+          growthValue == null
+            ? 'Market-value change unavailable until the statement summary is confirmed.'
+            : role === '401k'
+              ? '401(k) statement change in market value for the statement period. Contributions are listed separately.'
+              : 'Fidelity statement change in investment value, year-to-date when printed.',
+      },
     };
   };
 
@@ -396,7 +482,11 @@ export async function loadGodModeDesk(userId: string): Promise<{
     (s) => s.concentration.top_pct > 45
   );
   const matchCaptured =
-    ytdEmployee == null ? null : ytdEmployee <= 0 ? true : (ytdMatch || 0) > 0;
+    ytdEmployee == null || ytdMatch == null ? null : ytdEmployee <= 0 ? true : ytdMatch > 0;
+  const statementNeeded =
+    (!sleeves['401k'].holdings_missing && !kPerf) ||
+    (!sleeves.long_term.holdings_missing && !ltPerf) ||
+    (Boolean(sleeves['401k'].account_id) && ytdMatch == null);
 
   const health = scoreHealth({
     mapped401k: Boolean(sleeves['401k'].account_id),
@@ -411,9 +501,9 @@ export async function loadGodModeDesk(userId: string): Promise<{
 
   const combinedValue =
     Math.max(0, sleeves['401k'].balance) + Math.max(0, sleeves.long_term.balance);
-  const month = new Date().getMonth() + 1;
-  const ytdTotal = (ytdEmployee || 0) + (ytdMatch || 0);
-  const annualContribution = ytdTotal > 0 ? Math.round((ytdTotal / month) * 12) : 0;
+  const kAnnual = annualizeYtd((ytdEmployee || 0) + (ytdMatch || 0), employee.as_of) || 0;
+  const ltAnnual = annualizeYtd(longTermDeposits.amount, longTermDeposits.as_of) || 0;
+  const annualContribution = kAnnual + ltAnnual;
   const compounding =
     combinedValue > 0
       ? compoundingSnapshot({
@@ -449,7 +539,10 @@ export async function loadGodModeDesk(userId: string): Promise<{
     ytdEmployee,
     ytdMatch,
     remaining401kRoom: remainingRoom,
-    matchWatch: Boolean(ytdEmployee && ytdEmployee > 0 && (ytdMatch == null || ytdMatch === 0)),
+    matchKnown: ytdMatch != null,
+    statementNeeded,
+    kReturnPct: advisorSleeves['401k'].roi.available ? advisorSleeves['401k'].roi.roi_pct : null,
+    ltDeposits: longTermDeposits.source === 'statement' ? longTermDeposits.amount : null,
   });
 
   const synopsis = buildSynopsis({
@@ -459,6 +552,15 @@ export async function loadGodModeDesk(userId: string): Promise<{
     reviewCount: reviewAccounts.length,
     ytdEmployee,
     ytdMatch,
+    employeeSource: employee.source,
+    matchSource: match.source,
+    longTermDeposits: longTermDeposits.source === 'statement' ? longTermDeposits.amount : null,
+    kReturnPct: advisorSleeves['401k'].roi.available ? advisorSleeves['401k'].roi.roi_pct : null,
+    kMarketChange: kPerf?.market_change ?? null,
+    ltUnrealized: ltPerf?.unrealized_gain ?? null,
+    ltReturnPct: advisorSleeves.long_term.roi.available ? advisorSleeves.long_term.roi.roi_pct : null,
+    remaining401kRoom: remainingRoom,
+    combinedValue,
     compoundingOnPace: null,
   });
 
@@ -474,6 +576,10 @@ export async function loadGodModeDesk(userId: string): Promise<{
       last_pay_date: stub?.pay_date ? String(stub.pay_date) : null,
       remaining_401k_room: remainingRoom,
       irs_401k_limit: irsLimit,
+      employee_source: employee.source,
+      match_source: match.source,
+      employee_as_of: employee.as_of,
+      match_as_of: match.as_of,
     },
     advisor: {
       synopsis,
@@ -484,10 +590,11 @@ export async function loadGodModeDesk(userId: string): Promise<{
         ? {
             ...compounding,
             pace_reason:
-              'Projection uses the two mapped books, annualized 401(k) YTD contributions, and an 8% assumed return. FIRE target is omitted here because monthly burn lives on Command Center.',
+              'Forward projection uses the two mapped books, annualized 401(k) employee + match, annualized long-term deposits when the statement has them, and an 8% assumed return. Actual statement returns are shown separately. FIRE target stays on Command Center.',
           }
         : null,
       recommendations,
+      statement_refresh_needed: statementNeeded,
     },
     recommendations: recommendations.map((r) => r.text),
   };

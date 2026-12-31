@@ -42,7 +42,7 @@ export const DEFAULT_POLICIES: Record<'401k' | 'long_term', SleevePolicy> = {
 
 export function bucketForHolding(symbol: string | null, name: string | null): MixBucket {
   const blob = `${symbol || ''} ${name || ''}`.toLowerCase();
-  if (/bnd|agg|tlt|ief|bond|fixed|fxnax/.test(blob)) return 'bonds';
+  if (/bnd|agg|tlt|ief|bond|fixed|fxnax|pimco|total rtn|tot bd|total return/.test(blob)) return 'bonds';
   if (/spaxx|fdrxx|cash|money market|stable|sweep/.test(blob)) return 'cash';
   if (symbol || name) return 'equity';
   return 'other';
@@ -125,6 +125,41 @@ export function impliedGrowth(currentValue: number, contributions: number | null
   };
 }
 
+export function roiFromStatementReturn(input: {
+  personalReturnPct: number | null;
+  costBasis: number | null;
+  marketValue: number;
+  unrealizedGain: number | null;
+  kind: '401k' | 'long_term';
+}): {
+  available: boolean;
+  cost_basis: number | null;
+  market_value: number;
+  roi_pct: number | null;
+  reason: string;
+} | null {
+  if (input.kind === '401k' && input.personalReturnPct != null) {
+    return {
+      available: true,
+      cost_basis: input.costBasis,
+      market_value: input.marketValue,
+      roi_pct: input.personalReturnPct,
+      reason: 'Fidelity personal rate of return for the statement period. Time-weighted, not cost-basis ROI.',
+    };
+  }
+  if (input.costBasis != null && input.costBasis > 0 && input.marketValue > 0) {
+    const gain = input.unrealizedGain ?? input.marketValue - input.costBasis;
+    return {
+      available: true,
+      cost_basis: input.costBasis,
+      market_value: input.marketValue,
+      roi_pct: (gain / input.costBasis) * 100,
+      reason: 'Unrealized gain vs statement cost basis. Not a time-weighted or vs-market return.',
+    };
+  }
+  return null;
+}
+
 export function roiFromCostBasis(holdings: HoldingLike[]): {
   available: boolean;
   cost_basis: number | null;
@@ -149,7 +184,7 @@ export function roiFromCostBasis(holdings: HoldingLike[]): {
       cost_basis: null,
       market_value: market,
       roi_pct: null,
-      reason: 'ROI unavailable: cost basis is missing on one or more funds.',
+      reason: 'Return unavailable until the confirmed statement includes Fidelity personal return or cost basis. Re-upload the statement.',
     };
   }
   const cost = withBasis.reduce((s, h) => s + Number(h.cost_basis || 0), 0);

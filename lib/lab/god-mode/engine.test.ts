@@ -89,10 +89,14 @@ describe('investment engine health and recs', () => {
       ytdEmployee: 8000,
       ytdMatch: 3000,
       remaining401kRoom: 10000,
-      matchWatch: false,
+      matchKnown: true,
+      statementNeeded: false,
+      kReturnPct: null,
+      ltDeposits: null,
     });
     expect(recs.some((r) => r.lane === 'do' && /statement/i.test(r.text))).toBe(true);
     expect(recs.some((r) => /invent/i.test(r.text))).toBe(false);
+    expect(recs.some((r) => /employer match is \$0/i.test(r.text))).toBe(false);
   });
 
   it('writes a short synopsis when review is pending', () => {
@@ -103,6 +107,15 @@ describe('investment engine health and recs', () => {
       reviewCount: 2,
       ytdEmployee: null,
       ytdMatch: null,
+      employeeSource: null,
+      matchSource: null,
+      longTermDeposits: null,
+      kReturnPct: null,
+      kMarketChange: null,
+      ltUnrealized: null,
+      ltReturnPct: null,
+      remaining401kRoom: null,
+      combinedValue: 0,
       compoundingOnPace: null,
     });
     expect(text).toMatch(/2 linked accounts/);

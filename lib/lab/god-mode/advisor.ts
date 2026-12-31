@@ -32,6 +32,10 @@ export type SleeveAdvisor = {
   };
 };
 
+function money(n: number): string {
+  return `$${Math.round(n).toLocaleString('en-US')}`;
+}
+
 export function sleeveLabel(role: '401k' | 'long_term'): string {
   return role === '401k' ? '401(k)' : 'Fidelity long-term';
 }
@@ -43,6 +47,15 @@ export function buildSynopsis(input: {
   reviewCount: number;
   ytdEmployee: number | null;
   ytdMatch: number | null;
+  employeeSource: string | null;
+  matchSource: string | null;
+  longTermDeposits: number | null;
+  kReturnPct: number | null;
+  kMarketChange: number | null;
+  ltUnrealized: number | null;
+  ltReturnPct: number | null;
+  remaining401kRoom: number | null;
+  combinedValue: number;
   compoundingOnPace: boolean | null;
 }): string {
   const parts: string[] = [];
@@ -59,6 +72,34 @@ export function buildSynopsis(input: {
     );
   }
 
+  if (input.combinedValue > 0) {
+    parts.push(`The two mapped books total ${money(input.combinedValue)}.`);
+  }
+
+  if (input.ytdEmployee != null) {
+    const matchBit =
+      input.ytdMatch != null
+        ? ` plus ${money(input.ytdMatch)} employer match`
+        : '. Employer match is still unread; paystubs do not print it';
+    parts.push(
+      `401(k) contributions this year are ${money(input.ytdEmployee)} employee${matchBit}${
+        input.kReturnPct != null ? `. Fidelity personal return is ${input.kReturnPct.toFixed(1)}%` : ''
+      }${input.kMarketChange != null ? `, with ${money(input.kMarketChange)} of market-value change` : ''}.`
+    );
+  }
+
+  if (input.longTermDeposits != null || input.ltReturnPct != null) {
+    parts.push(
+      `Fidelity long-term ${
+        input.longTermDeposits != null ? `took in ${money(input.longTermDeposits)} of deposits` : 'has confirmed holdings'
+      }${
+        input.ltReturnPct != null
+          ? ` and sits at ${input.ltReturnPct.toFixed(1)}% unrealized vs cost`
+          : ''
+      }${input.ltUnrealized != null ? ` (${money(input.ltUnrealized)})` : ''}.`
+    );
+  }
+
   const off = input.sleeves.filter((s) => s.mix_scored && s.gaps.some((g) => g.outside_band));
   if (off.length > 0) {
     parts.push(
@@ -66,27 +107,15 @@ export function buildSynopsis(input: {
     );
   }
 
-  if (input.ytdEmployee != null) {
-    parts.push(
-      `Paystub YTD employee 401(k) deferrals are $${Math.round(input.ytdEmployee).toLocaleString('en-US')}${
-        input.ytdMatch != null
-          ? `, with $${Math.round(input.ytdMatch).toLocaleString('en-US')} employer match`
-          : ''
-      }.`
-    );
-  }
-
-  if (input.compoundingOnPace === true) {
-    parts.push('At the profile return assumption, the two books are on a FIRE-pace path.');
-  } else if (input.compoundingOnPace === false) {
-    parts.push('At the profile return assumption, the two books are short of the FIRE target without more savings or time.');
+  if (input.remaining401kRoom != null && input.remaining401kRoom > 0) {
+    parts.push(`${money(input.remaining401kRoom)} of IRS employee 401(k) room remains. Match does not count against that cap.`);
   }
 
   if (parts.length === 0) {
     parts.push(input.healthReasons[0] || 'Map the two books and confirm holdings to open the advisor desk.');
   }
 
-  return parts.slice(0, 4).join(' ');
+  return parts.slice(0, 6).join(' ');
 }
 
 export function buildRecommendations(input: {
@@ -102,7 +131,10 @@ export function buildRecommendations(input: {
   ytdEmployee: number | null;
   ytdMatch: number | null;
   remaining401kRoom: number | null;
-  matchWatch: boolean;
+  matchKnown: boolean;
+  statementNeeded: boolean;
+  kReturnPct: number | null;
+  ltDeposits: number | null;
 }): Recommendation[] {
   const recs: Recommendation[] = [];
 
@@ -110,6 +142,13 @@ export function buildRecommendations(input: {
     recs.push({
       lane: 'do',
       text: `Review ${input.reviewCount} new or unmapped account${input.reviewCount === 1 ? '' : 's'}. Assign 401(k), Fidelity long-term, or Ignore.`,
+    });
+  }
+
+  if (input.statementNeeded) {
+    recs.push({
+      lane: 'do',
+      text: 'Re-upload the 401(k) NetBenefits statement and the Fidelity brokerage statement so match, deposits, personal return, and cost basis can be scored.',
     });
   }
 
@@ -144,25 +183,19 @@ export function buildRecommendations(input: {
       const worst = [...sleeve.gaps].sort((a, b) => Math.abs(b.gap_pct) - Math.abs(a.gap_pct))[0];
       recs.push({
         lane: 'do',
-        text: `${sleeve.label} ${worst.bucket} is ${worst.actual_pct.toFixed(0)}% vs a ${worst.target_pct.toFixed(0)}% policy. Review the written mix; no trades are placed.`,
+        text: `${sleeve.label} ${worst.bucket} is ${worst.actual_pct.toFixed(0)}% vs a ${worst.target_pct.toFixed(0)}% written policy. Either edit the policy to the mix you actually want, or review the funds. No trades are placed.`,
       });
     }
     if (sleeve.concentration.top_pct > 45 && sleeve.concentration.top_label) {
       recs.push({
         lane: 'watch',
-        text: `${sleeve.label} is concentrated in ${sleeve.concentration.top_label} (${sleeve.concentration.top_pct.toFixed(0)}%). Confirm that matches the policy for this account.`,
+        text: `${sleeve.label} is concentrated in ${sleeve.concentration.top_label} (${sleeve.concentration.top_pct.toFixed(0)}%). Confirm that is the intended core holding, not drift.`,
       });
     }
     if (sleeve.cash_high) {
       recs.push({
         lane: 'watch',
         text: `${sleeve.label} cash is above the policy band. Confirm it is intentional runway, not idle cash.`,
-      });
-    }
-    if (!sleeve.roi.available && sleeve.holdings_ready) {
-      recs.push({
-        lane: 'watch',
-        text: `${sleeve.label}: ${sleeve.roi.reason}`,
       });
     }
     if (
@@ -179,20 +212,41 @@ export function buildRecommendations(input: {
     }
   }
 
-  if (input.matchWatch) {
-    recs.push({
-      lane: 'watch',
-      text: 'Employee 401(k) deferrals are on the latest stub and employer match is $0. Confirm the match formula before adding taxable long-term risk.',
-    });
-  } else if (input.ytdEmployee != null && input.remaining401kRoom != null && input.remaining401kRoom > 500) {
+  if (!input.matchKnown) {
     recs.push({
       lane: 'do',
-      text: `About $${Math.round(input.remaining401kRoom).toLocaleString('en-US')} of IRS 401(k) employee room remains this year. Capture match first.`,
+      text: 'Employer match is missing. Paystubs will not show it. Confirm the 401(k) statement or enter Fidelity YTD match in Settings before judging taxable long-term risk.',
     });
-  } else if (input.ytdEmployee != null) {
+  } else if (input.ytdEmployee != null && input.ytdEmployee > 0 && (input.ytdMatch || 0) <= 0) {
+    recs.push({
+      lane: 'watch',
+      text: 'The 401(k) statement shows employee contributions and $0 employer match. Confirm the plan match formula on NetBenefits.',
+    });
+  } else if (input.ytdMatch != null && input.ytdMatch > 0) {
     recs.push({
       lane: 'leave',
-      text: '401(k) deferrals are on file. Keep the current paycheck path unless the match or IRS room changes.',
+      text: `Employer match of ${money(input.ytdMatch)} is on the 401(k) record. Keep deferrals high enough to collect the full match.`,
+    });
+  }
+
+  if (input.ytdEmployee != null && input.remaining401kRoom != null && input.remaining401kRoom > 500) {
+    recs.push({
+      lane: 'do',
+      text: `About ${money(input.remaining401kRoom)} of IRS 401(k) employee room remains this year. Fill match first, then decide how much of the leftover room to use.`,
+    });
+  }
+
+  if (input.kReturnPct != null) {
+    recs.push({
+      lane: 'leave',
+      text: `401(k) Fidelity personal return is ${input.kReturnPct.toFixed(1)}% for the statement period. Judge the mix and savings rate separately from that print.`,
+    });
+  }
+
+  if (input.ltDeposits != null && input.ltDeposits === 0) {
+    recs.push({
+      lane: 'watch',
+      text: 'The long-term statement shows $0 year-to-date deposits. Confirm whether taxable investing is paused on purpose.',
     });
   }
 

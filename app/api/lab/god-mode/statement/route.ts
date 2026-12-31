@@ -20,12 +20,27 @@ You extract retirement or brokerage statement holdings. Return ONLY JSON:
 {
   "account_label": "",
   "as_of": "YYYY-MM-DD or empty",
-  "holdings": [{"symbol":"","name":"","quantity":0,"price":0,"market_value":0}],
+  "holdings": [{"symbol":"","name":"","quantity":0,"price":0,"market_value":0,"cost_basis":0}],
+  "performance": {
+    "beginning_value":0,
+    "ending_value":0,
+    "employee_contributions":0,
+    "employer_contributions":0,
+    "deposits":0,
+    "deposits_ytd":0,
+    "market_change":0,
+    "market_change_ytd":0,
+    "personal_return_pct":0,
+    "cost_basis":0,
+    "unrealized_gain":0,
+    "dividends":0
+  },
   "notes": ""
 }
 Include every fund, ETF, stock, cash, or stable-value line with a market value for ONE account only.
 If the PDF contains multiple accounts, extract only the account whose ending value is closest to the target balance.
 Exclude stock-plan / RSU / held-away lines. Skip holdings with a zero ending value.
+Read employer contributions / company match from the 401(k) statement. Paystubs are not a source for match.
 Do not invent funds that are not printed. If a field is missing, use empty string or 0.
 `;
 

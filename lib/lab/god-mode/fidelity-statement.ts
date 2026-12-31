@@ -1,4 +1,9 @@
-import { normalizeStatementDraft, type StatementDraft } from '@/lib/lab/god-mode/statement';
+import {
+  emptyPerformance,
+  normalizeStatementDraft,
+  type StatementDraft,
+  type StatementPerformance,
+} from '@/lib/lab/god-mode/statement';
 
 export type StatementHint = {
   role: '401k' | 'long_term' | null;
@@ -26,10 +31,31 @@ function parseMoney(value: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function optionalPrinted(value: string | undefined): number | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '-' || /^n\/?a$/i.test(trimmed)) return null;
+  const n = parseMoney(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
 function isoDate(month: string, day: string, year: string): string | null {
   const mm = MONTHS[month.toLowerCase()];
   if (!mm) return null;
   return `${year}-${mm}-${day.padStart(2, '0')}`;
+}
+
+function firstMoney(text: string, label: string): number | null {
+  const match = text.match(new RegExp(`${label}\\s+\\$?(-?[\\d,]+\\.\\d{2})`, 'i'));
+  return match ? parseMoney(match[1]) : null;
+}
+
+function periodAndYtd(text: string, label: string): { period: number | null; ytd: number | null } {
+  const match = text.match(
+    new RegExp(`${label}\\s+(-|\\$?-?[\\d,]+\\.\\d{2})\\s+(-|\\$?-?[\\d,]+\\.\\d{2})`, 'i')
+  );
+  if (!match) return { period: firstMoney(text, label), ytd: null };
+  return { period: optionalPrinted(match[1]), ytd: optionalPrinted(match[2]) };
 }
 
 function looksLike401k(text: string): boolean {
@@ -52,6 +78,37 @@ function periodEndBrokerage(text: string): string | null {
   );
   if (!match) return null;
   return isoDate(match[2], match[3], match[4]);
+}
+
+function periodLabel401k(text: string): string | null {
+  const match = text.match(/Statement Period:\s*(\d{2}\/\d{2}\/\d{4}\s+to\s+\d{2}\/\d{2}\/\d{4})/i);
+  return match ? match[1] : null;
+}
+
+function periodLabelBrokerage(text: string): string | null {
+  const match = text.match(/([A-Za-z]+\s+\d{1,2},\s+\d{4}\s+-\s+[A-Za-z]+\s+\d{1,2},\s+\d{4})/);
+  return match ? match[1] : null;
+}
+
+function parse401kPerformance(text: string): StatementPerformance {
+  const perf = emptyPerformance();
+  perf.period_label = periodLabel401k(text);
+  perf.beginning_value = firstMoney(text, 'Beginning Balance');
+  perf.ending_value = firstMoney(text, 'Ending Balance');
+  perf.employee_contributions = firstMoney(text, 'Employee Contributions');
+  perf.employer_contributions =
+    firstMoney(text, 'Employer Contributions') ?? firstMoney(text, 'Company\\s+Match');
+  perf.market_change = firstMoney(text, 'Change in Market Value');
+  perf.market_change_ytd = perf.market_change;
+  perf.vested_balance = firstMoney(text, 'Vested Balance');
+  perf.dividends = firstMoney(text, 'Dividends & Interest');
+  const ret = text.match(/Your Personal Rate of Return[\s\S]{0,80}?This Period\s+(-?[\d.]+)\s*%/i);
+  if (ret) perf.personal_return_pct = Number(ret[1]);
+  if (perf.employee_contributions != null || perf.employer_contributions != null) {
+    perf.deposits_ytd = (perf.employee_contributions || 0) + (perf.employer_contributions || 0);
+    perf.deposits = perf.deposits_ytd;
+  }
+  return perf;
 }
 
 function parse401kHoldings(text: string): StatementDraft | null {
@@ -85,15 +142,18 @@ function parse401kHoldings(text: string): StatementDraft | null {
       quantity,
       price,
       market_value,
+      cost_basis: null,
     });
   }
   if (holdings.length === 0) return null;
   const plan = text.match(/([A-Za-z0-9 .'-]+401\s*\(?k\)?\s*Plan)/i);
+  const performance = parse401kPerformance(text);
   return normalizeStatementDraft({
     account_label: plan?.[1] || '401(k)',
     as_of: periodEnd401k(text),
     holdings,
     notes: 'Parsed from the Fidelity NetBenefits statement. Confirm every row before save.',
+    performance,
   });
 }
 
@@ -143,7 +203,41 @@ function holdingsSlice(accountText: string): string {
   return end > 0 ? rest.slice(0, end) : rest;
 }
 
-function parseBrokerageHoldings(account: BrokerageAccount, asOf: string | null): StatementDraft | null {
+function parseBrokeragePerformance(account: BrokerageAccount, fullText: string): StatementPerformance {
+  const perf = emptyPerformance();
+  const block = account.text;
+  perf.period_label = periodLabelBrokerage(fullText);
+  const beginning = periodAndYtd(block, 'Beginning Account Value');
+  perf.beginning_value = beginning.period ?? beginning.ytd;
+  const deposits = periodAndYtd(block, 'Deposits');
+  const additions = periodAndYtd(block, 'Additions');
+  perf.deposits = deposits.period ?? additions.period;
+  perf.deposits_ytd = deposits.ytd ?? additions.ytd ?? perf.deposits;
+  const change = periodAndYtd(block, 'Change in Investment Value \\*?');
+  perf.market_change = change.period;
+  perf.market_change_ytd = change.ytd ?? change.period;
+  const ending = periodAndYtd(block, 'Ending Account Value');
+  perf.ending_value = ending.period ?? account.accountValue ?? null;
+  const dividends = periodAndYtd(block, 'Dividends');
+  perf.dividends = dividends.ytd ?? dividends.period;
+  const totals = block.match(
+    /Total Holdings\s+\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})\s+\$?(-?[\d,]+\.\d{2})/i
+  );
+  if (totals) {
+    perf.cost_basis = parseMoney(totals[2]);
+    perf.unrealized_gain = parseMoney(totals[3]);
+  }
+  if (perf.cost_basis != null && perf.cost_basis > 0 && perf.ending_value != null) {
+    perf.personal_return_pct = ((perf.ending_value - perf.cost_basis) / perf.cost_basis) * 100;
+  }
+  return perf;
+}
+
+function parseBrokerageHoldings(
+  account: BrokerageAccount,
+  asOf: string | null,
+  fullText: string
+): StatementDraft | null {
   const block = holdingsSlice(account.text).replace(/\s+/g, ' ');
   const holdings: {
     symbol: string | null;
@@ -151,10 +245,11 @@ function parseBrokerageHoldings(account: BrokerageAccount, asOf: string | null):
     quantity: number;
     price: number;
     market_value: number;
+    cost_basis: number | null;
   }[] = [];
 
   const tickerRe =
-    /(?:([A-Z][A-Z0-9 /&.'()-]{1,90}?)\s*)?\(([A-Z]{2,6})\)(?:(?!\([A-Z]{2,6}\)).){0,80}?\$?([\d,]+\.\d+)\s+([\d,.]+)\s+\$?([\d,.]+)\s+\$?(-?[\d,]+\.\d{2})/g;
+    /(?:([A-Z][A-Z0-9 /&.'()-]{1,90}?)\s*)?\(([A-Z]{2,6})\)(?:(?!\([A-Z]{2,6}\)).){0,80}?\$?([\d,]+\.\d+)\s+([\d,.]+)\s+\$?([\d,.]+)\s+\$?(-?[\d,]+\.\d{2})(?:\s+\$?(-?[\d,]+\.\d{2}|not applicable))?/g;
   let match: RegExpExecArray | null;
   while ((match = tickerRe.exec(block))) {
     const name = (match[1] || match[2])
@@ -164,12 +259,15 @@ function parseBrokerageHoldings(account: BrokerageAccount, asOf: string | null):
     if (/^total\b/i.test(name) || name.length < 2) continue;
     const market_value = parseMoney(match[6]);
     if (!(market_value > 0)) continue;
+    const printedCost = optionalPrinted(match[7]);
+    const cashLike = /spaxx|fdrxx|money market|cash/i.test(`${match[2]} ${name}`);
     holdings.push({
       symbol: match[2].toUpperCase(),
       name,
       quantity: parseMoney(match[4]),
       price: parseMoney(match[5]),
       market_value,
+      cost_basis: cashLike ? market_value : printedCost,
     });
   }
 
@@ -183,15 +281,23 @@ function parseBrokerageHoldings(account: BrokerageAccount, asOf: string | null):
       quantity: parseMoney(match[2]),
       price: parseMoney(match[3]),
       market_value,
+      cost_basis: market_value,
     });
   }
 
   if (holdings.length === 0) return null;
+  const performance = parseBrokeragePerformance(account, fullText);
+  const costSum = holdings.reduce((sum, row) => sum + (row.cost_basis && row.cost_basis > 0 ? row.cost_basis : 0), 0);
+  if (performance.cost_basis == null && costSum > 0) performance.cost_basis = Math.round(costSum * 100) / 100;
+  if (performance.unrealized_gain == null && performance.cost_basis != null && performance.ending_value != null) {
+    performance.unrealized_gain = Math.round((performance.ending_value - performance.cost_basis) * 100) / 100;
+  }
   return normalizeStatementDraft({
     account_label: `Fidelity ${account.accountNumber}`,
     as_of: asOf,
     holdings,
     notes: `Parsed holdings for Fidelity account ${account.accountNumber} only. Stock-plan / RSU lines are excluded.`,
+    performance,
   });
 }
 
@@ -210,7 +316,7 @@ export function parseFidelityStatementText(
   if (hint.role !== '401k' && looksLikeBrokerage(cleaned)) {
     const picked = pickBrokerageAccount(brokerageAccounts(cleaned), hint);
     if (!picked) return null;
-    return parseBrokerageHoldings(picked, periodEndBrokerage(cleaned));
+    return parseBrokerageHoldings(picked, periodEndBrokerage(cleaned), cleaned);
   }
 
   if (looksLike401k(cleaned)) return parse401kHoldings(cleaned);

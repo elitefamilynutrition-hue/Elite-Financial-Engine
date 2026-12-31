@@ -160,11 +160,57 @@ export async function POST(request: Request) {
           quantity: h.quantity,
           price: h.price,
           market_value: h.market_value,
+          cost_basis: h.cost_basis,
           as_of: draft.as_of,
           source: 'statement',
         }))
       );
       if (holdErr) throw holdErr;
+
+      const perf = draft.performance;
+      const { error: perfErr } = await supabase.from('lab_statement_performance').upsert(
+        {
+          user_id: user.id,
+          financial_account_id: accountId,
+          as_of: draft.as_of,
+          beginning_value: perf.beginning_value,
+          ending_value: perf.ending_value,
+          employee_contributions: perf.employee_contributions,
+          employer_contributions: perf.employer_contributions,
+          deposits: perf.deposits,
+          deposits_ytd: perf.deposits_ytd,
+          withdrawals: perf.withdrawals,
+          market_change: perf.market_change,
+          market_change_ytd: perf.market_change_ytd,
+          personal_return_pct: perf.personal_return_pct,
+          cost_basis: perf.cost_basis,
+          unrealized_gain: perf.unrealized_gain,
+          dividends: perf.dividends,
+          vested_balance: perf.vested_balance,
+          period_label: perf.period_label,
+          source: 'statement',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,financial_account_id' }
+      );
+      if (perfErr) throw perfErr;
+
+      const { data: roleRow } = await supabase
+        .from('lab_account_roles')
+        .select('role')
+        .eq('user_id', user.id)
+        .eq('financial_account_id', accountId)
+        .maybeSingle();
+      if (roleRow?.role === '401k' && (perf.employee_contributions != null || perf.employer_contributions != null)) {
+        const profilePatch: Record<string, unknown> = {
+          retirement_ytd_as_of: draft.as_of,
+          retirement_ytd_source: 'Fidelity 401(k) statement',
+          updated_at: new Date().toISOString(),
+        };
+        if (perf.employee_contributions != null) profilePatch.retirement_ytd_employee = perf.employee_contributions;
+        if (perf.employer_contributions != null) profilePatch.retirement_ytd_employer = perf.employer_contributions;
+        await supabase.from('user_financial_profiles').update(profilePatch).eq('user_id', user.id);
+      }
 
       return NextResponse.json(await deskPayload(user.id));
     }

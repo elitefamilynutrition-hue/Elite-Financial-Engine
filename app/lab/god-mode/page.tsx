@@ -10,8 +10,24 @@ type Holding = {
   name: string | null;
   quantity: number;
   market_value: number;
+  cost_basis: number | null;
   source: string;
   as_of: string | null;
+};
+
+type Performance = {
+  beginning_value: number | null;
+  ending_value: number | null;
+  employee_contributions: number | null;
+  employer_contributions: number | null;
+  deposits_ytd: number | null;
+  market_change: number | null;
+  market_change_ytd: number | null;
+  personal_return_pct: number | null;
+  cost_basis: number | null;
+  unrealized_gain: number | null;
+  dividends: number | null;
+  period_label: string | null;
 };
 
 type Sleeve = {
@@ -26,6 +42,7 @@ type Sleeve = {
   balance_mismatch: boolean;
   as_of: string | null;
   stale: boolean;
+  performance: Performance | null;
 };
 
 type Account = {
@@ -46,6 +63,7 @@ type DraftHolding = {
   quantity: number | null;
   price: number | null;
   market_value: number;
+  cost_basis: number | null;
 };
 
 type Policy = {
@@ -94,6 +112,10 @@ type Desk = {
     last_pay_date: string | null;
     remaining_401k_room: number | null;
     irs_401k_limit: number | null;
+    employee_source: string | null;
+    match_source: string | null;
+    employee_as_of: string | null;
+    match_as_of: string | null;
   };
   advisor: {
     synopsis: string;
@@ -110,6 +132,7 @@ type Desk = {
       pace_reason: string;
     } | null;
     recommendations: Rec[];
+    statement_refresh_needed: boolean;
   };
 };
 
@@ -137,6 +160,8 @@ export default function InvestmentEnginePage() {
     fileName: string;
     as_of: string | null;
     holdings: DraftHolding[];
+    performance?: Performance;
+    notes?: string;
     warning?: string;
   } | null>(null);
   const [policyDraft, setPolicyDraft] = useState<{ '401k': Policy; long_term: Policy } | null>(null);
@@ -204,8 +229,13 @@ export default function InvestmentEnginePage() {
         as_of: json.draft?.as_of || null,
         holdings:
           holdings.length > 0
-            ? holdings
-            : [{ symbol: '', name: '', quantity: null, price: null, market_value: 0 }],
+            ? holdings.map((row: DraftHolding) => ({
+                ...row,
+                cost_basis: row.cost_basis ?? null,
+              }))
+            : [{ symbol: '', name: '', quantity: null, price: null, market_value: 0, cost_basis: null }],
+        performance: json.draft?.performance,
+        notes: json.draft?.notes,
         warning: json.warning,
       });
     } catch (err: unknown) {
@@ -255,6 +285,13 @@ export default function InvestmentEnginePage() {
         </div>
       )}
 
+      {data?.advisor.statement_refresh_needed && (
+        <div className="rounded-lg border border-indigo-800/60 bg-indigo-950/30 px-4 py-3 text-sm text-indigo-100">
+          Re-upload the 401(k) and Fidelity long-term statements so the desk can read employer match, deposits, personal
+          return, and cost basis. Paystubs do not print match.
+        </div>
+      )}
+
       <section className="grid gap-3 sm:grid-cols-3">
         <div className={`rounded-lg border p-4 ${HEALTH_STYLE[data?.advisor.health.status || 'needs_data']}`}>
           <p className="text-[10px] uppercase tracking-wider">Health</p>
@@ -277,6 +314,7 @@ export default function InvestmentEnginePage() {
           </p>
           <p className="text-xs text-zinc-500 mt-1">
             Employee {money(data?.contribution.ytd_employee)} · match {money(data?.contribution.ytd_match)}
+            {data?.contribution.match_source ? ` · ${data.contribution.match_source}` : ''}
           </p>
         </div>
       </section>
@@ -362,9 +400,24 @@ export default function InvestmentEnginePage() {
             you confirm.
           </p>
           {preview.warning && <p className="text-xs text-amber-300">{preview.warning}</p>}
+          {preview.performance && (
+            <div className="grid gap-2 sm:grid-cols-3 text-xs text-zinc-300">
+              <p>Employee contributions {money(preview.performance.employee_contributions)}</p>
+              <p>Employer match {money(preview.performance.employer_contributions)}</p>
+              <p>YTD deposits {money(preview.performance.deposits_ytd)}</p>
+              <p>
+                Return{' '}
+                {preview.performance.personal_return_pct == null
+                  ? '—'
+                  : `${preview.performance.personal_return_pct.toFixed(1)}%`}
+              </p>
+              <p>Market change {money(preview.performance.market_change_ytd ?? preview.performance.market_change)}</p>
+              <p>Cost basis {money(preview.performance.cost_basis)}</p>
+            </div>
+          )}
           <div className="space-y-2">
             {preview.holdings.map((row, idx) => (
-              <div key={`${row.name}-${idx}`} className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+              <div key={`${row.name}-${idx}`} className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
                 <input
                   value={row.symbol || ''}
                   onChange={(e) =>
@@ -415,6 +468,25 @@ export default function InvestmentEnginePage() {
                   }
                   className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100"
                 />
+                <input
+                  value={row.cost_basis ?? ''}
+                  onChange={(e) =>
+                    setPreview((p) =>
+                      p
+                        ? {
+                            ...p,
+                            holdings: p.holdings.map((h, i) =>
+                              i === idx
+                                ? { ...h, cost_basis: e.target.value === '' ? null : Number(e.target.value || 0) }
+                                : h
+                            ),
+                          }
+                        : p
+                    )
+                  }
+                  placeholder="Cost basis"
+                  className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-100"
+                />
                 <button
                   type="button"
                   onClick={() =>
@@ -434,7 +506,10 @@ export default function InvestmentEnginePage() {
                 p
                   ? {
                       ...p,
-                      holdings: [...p.holdings, { symbol: '', name: '', quantity: null, price: null, market_value: 0 }],
+                      holdings: [
+                        ...p.holdings,
+                        { symbol: '', name: '', quantity: null, price: null, market_value: 0, cost_basis: null },
+                      ],
                     }
                   : p
               )
@@ -454,6 +529,8 @@ export default function InvestmentEnginePage() {
                   draft: {
                     as_of: preview.as_of,
                     holdings: preview.holdings,
+                    performance: preview.performance,
+                    notes: preview.notes,
                   },
                 }).then((ok) => {
                   if (ok) setPreview(null);
@@ -516,7 +593,7 @@ export default function InvestmentEnginePage() {
       </section>
 
       <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-white">Contributions, ROI, compounding</h2>
+        <h2 className="text-sm font-semibold text-white">Contributions, return, compounding</h2>
         <div className="grid gap-3 md:grid-cols-3 text-sm">
           <div>
             <p className="text-xs text-zinc-500">401(k) contributions</p>
@@ -529,14 +606,14 @@ export default function InvestmentEnginePage() {
             <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves.long_term.contributions.label}</p>
           </div>
           <div>
-            <p className="text-xs text-zinc-500">Growth</p>
-            <p className="text-zinc-200">Unavailable as a true return</p>
+            <p className="text-xs text-zinc-500">401(k) market-value change</p>
+            <p className="text-zinc-200">{money(data?.advisor.sleeves['401k'].growth.growth)}</p>
             <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves['401k'].growth.label}</p>
           </div>
         </div>
         <div className="grid gap-3 md:grid-cols-2 text-sm">
           <div>
-            <p className="text-xs text-zinc-500">401(k) ROI vs cost basis</p>
+            <p className="text-xs text-zinc-500">401(k) personal return</p>
             <p className="text-zinc-200">
               {data?.advisor.sleeves['401k'].roi.available
                 ? `${data.advisor.sleeves['401k'].roi.roi_pct?.toFixed(1)}%`
@@ -545,13 +622,14 @@ export default function InvestmentEnginePage() {
             <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves['401k'].roi.reason}</p>
           </div>
           <div>
-            <p className="text-xs text-zinc-500">Long-term ROI vs cost basis</p>
+            <p className="text-xs text-zinc-500">Long-term unrealized vs cost</p>
             <p className="text-zinc-200">
               {data?.advisor.sleeves.long_term.roi.available
                 ? `${data.advisor.sleeves.long_term.roi.roi_pct?.toFixed(1)}%`
                 : 'Unavailable'}
             </p>
             <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves.long_term.roi.reason}</p>
+            <p className="text-[11px] text-zinc-500 mt-1">{data?.advisor.sleeves.long_term.growth.label}</p>
           </div>
         </div>
         {data?.advisor.compounding ? (
@@ -689,6 +767,7 @@ function SleeveCard({
                   <tr>
                     <th className="py-1">Fund</th>
                     <th className="py-1">Value</th>
+                    <th className="py-1">Cost</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -700,6 +779,11 @@ function SleeveCard({
                       </td>
                       <td className="py-1.5 font-mono">
                         ${h.market_value.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </td>
+                      <td className="py-1.5 font-mono text-zinc-500">
+                        {h.cost_basis == null
+                          ? '—'
+                          : `$${h.cost_basis.toLocaleString('en-US', { maximumFractionDigits: 0 })}`}
                       </td>
                     </tr>
                   ))}
